@@ -9,9 +9,12 @@ import (
 
 func TestReadExportLoadsCRLFFile(t *testing.T) {
 	path := writeExportFile(t, "Date,Description,Amount\r\n \"2028-01-04\",Fee,-2.05\r\n")
-	got, err := bank.ReadExport(path)
+	got, skipped, err := bank.ReadExport(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(skipped) != 0 {
+		t.Errorf("skipped %v, want no skipped rows", skipped)
 	}
 	if len(got) != 1 {
 		t.Fatalf("got %d transactions, want 1", len(got))

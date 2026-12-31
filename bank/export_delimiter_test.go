@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// brokenQuotes stands in a wanted SkippedRow for any reason that says the
+// quotes of the row are the problem.
+const brokenQuotes = "(any reason that mentions quotes)"
+
 func TestReadExportIgnoresSpacesAroundQuotedFirstValue(t *testing.T) {
 	tests := []struct {
 		name string
@@ -74,29 +78,20 @@ func TestReadExportIgnoresSpacesAroundQuotedValueAfterEmptyField(t *testing.T) {
 	}
 }
 
-func TestReadExportRejectsInvalidRowStart(t *testing.T) {
-	tests := []struct {
-		name string
-		data string
-	}{
-		{"text after a quoted first value, CRLF", "Date,Description,Amount\r\n \"2028-01-04\" extra,Fee,-2.05\r\n"},
-		{"line of only spaces, CRLF", "Date,Description,Amount\r\n   \r\n2028-01-04,Fee,-2.05\r\n"},
-		{"line of only spaces, LF", "Date,Description,Amount\n   \n2028-01-04,Fee,-2.05\n"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if _, err := readExport(strings.NewReader(tt.data)); err == nil {
-				t.Fatalf("accepted invalid export %q", tt.data)
-			}
-		})
-	}
-}
-
-// checkTransactions reads data and compares its transactions, in any order,
-// with want, where each is written as date|description|cents.
+// checkTransactions reads data, in which every row can be read, and compares
+// its transactions as checkExport does.
 func checkTransactions(t *testing.T, data string, want []string) {
 	t.Helper()
-	got, err := readExport(strings.NewReader(data))
+	checkExport(t, data, want, nil)
+}
+
+// checkExport reads data and compares its transactions, in any order, with
+// want, where each is written as date|description|cents. It compares the
+// skipped rows, in order, with wantSkipped. Reasons must be equal, except that
+// brokenQuotes accepts any reason with the word quote, quotes or quoted in it.
+func checkExport(t *testing.T, data string, want []string, wantSkipped []SkippedRow) {
+	t.Helper()
+	got, skipped, err := readExport(strings.NewReader(data))
 	if err != nil {
 		t.Fatalf("reading %q: %v", data, err)
 	}
@@ -113,5 +108,21 @@ func checkTransactions(t *testing.T, data string, want []string) {
 	}
 	if !maps.Equal(counts, wantCounts) {
 		t.Errorf("reading %q: transaction counts = %v, want %v", data, counts, wantCounts)
+	}
+	if len(skipped) != len(wantSkipped) {
+		t.Fatalf("reading %q: skipped rows = %v, want %v", data, skipped, wantSkipped)
+	}
+	for i, row := range skipped {
+		wantRow := wantSkipped[i]
+		if row.Line != wantRow.Line {
+			t.Errorf("reading %q: skipped row %d is on line %d, want line %d", data, i, row.Line, wantRow.Line)
+		}
+		if wantRow.Reason == brokenQuotes {
+			if !strings.Contains(strings.ToLower(row.Reason), "quote") {
+				t.Errorf("reading %q: reason for line %d = %q, want one that says the quotes are the problem", data, row.Line, row.Reason)
+			}
+		} else if row.Reason != wantRow.Reason {
+			t.Errorf("reading %q: reason for line %d = %q, want %q", data, row.Line, row.Reason, wantRow.Reason)
+		}
 	}
 }

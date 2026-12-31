@@ -34,9 +34,12 @@ func TestCategoryOfSampleTransactions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			transactions, err := bank.ReadExport(filepath.Join(dir, "export.csv"))
+			transactions, skipped, err := bank.ReadExport(filepath.Join(dir, "export.csv"))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if len(skipped) != 0 {
+				t.Errorf("skipped %v, want no skipped rows", skipped)
 			}
 			if len(transactions) != tt.count {
 				t.Fatalf("got %d transactions, want %d", len(transactions), tt.count)

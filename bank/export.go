@@ -2,9 +2,9 @@
 package bank
 
 import (
-	"bufio"
-	"encoding/csv"
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"os"
@@ -20,58 +20,102 @@ type Transaction struct {
 	AmountCents *big.Int
 }
 
-var header = []string{"Date", "Description", "Amount"}
-
-// ReadExport opens the named bank export and decodes all of its transactions.
-func ReadExport(path string) ([]Transaction, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	transactions, readErr := readExport(f)
-	closeErr := f.Close()
-	if readErr != nil {
-		return nil, readErr
-	}
-	if closeErr != nil {
-		return nil, closeErr
-	}
-	return transactions, nil
+// SkippedRow is a row of a bank export that could not be read.
+type SkippedRow struct {
+	Line   int    // the line of the file the row starts on; the first line is 1
+	Reason string // why it could not be read
 }
 
-func readExport(r io.Reader) ([]Transaction, error) {
-	cr := csv.NewReader(&exportReader{br: bufio.NewReader(r)})
-	cr.FieldsPerRecord = len(header)
+var header = []string{"Date", "Description", "Amount"}
 
-	fields, err := cr.Read()
+// ReadExport opens the named bank export and returns its transactions together
+// with the rows that could not be read and why.
+func ReadExport(path string) ([]Transaction, []SkippedRow, error) {
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for i, want := range header {
-		if strings.Trim(fields[i], " ") != want {
-			return nil, errors.New("bank: invalid export header")
+	transactions, skipped, readErr := readExport(f)
+	closeErr := f.Close()
+	if readErr != nil {
+		return nil, nil, readErr
+	}
+	if closeErr != nil {
+		return nil, nil, closeErr
+	}
+	return transactions, skipped, nil
+}
+
+func readExport(r io.Reader) ([]Transaction, []SkippedRow, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	lines := splitLines(data)
+
+	// The header is a single row, and an invalid or missing header is a file
+	// error rather than a skipped row.
+	i := 0
+	for i < len(lines) && len(lines[i].text) == 0 {
+		i++
+	}
+	if i >= len(lines) {
+		return nil, nil, errors.New("bank: invalid export header")
+	}
+	fields, next, ok := parseRow(lines, i)
+	if !ok || len(fields) != len(header) {
+		return nil, nil, errors.New("bank: invalid export header")
+	}
+	for j, want := range header {
+		if strings.Trim(fields[j], " ") != want {
+			return nil, nil, errors.New("bank: invalid export header")
 		}
 	}
+	i = next
 
 	var transactions []Transaction
-	for {
-		fields, err := cr.Read()
-		if errors.Is(err, io.EOF) {
-			return transactions, nil
+	var skipped []SkippedRow
+	for i < len(lines) {
+		if len(lines[i].text) == 0 {
+			i++
+			continue
 		}
-		if err != nil {
-			return nil, err
+		start := i
+		fields, next, ok := parseRow(lines, start)
+		if !ok {
+			skipped = append(skipped, SkippedRow{
+				Line:   lines[start].num,
+				Reason: "bank: broken quotes",
+			})
+			i = start + 1
+			continue
 		}
+		i = next
+		line := lines[start].num
 		if len(fields) != len(header) {
-			return nil, errors.New("bank: invalid transaction record")
+			skipped = append(skipped, SkippedRow{
+				Line:   line,
+				Reason: fmt.Sprintf("expected %d columns, found %d", len(header), len(fields)),
+			})
+			continue
 		}
-		date, err := time.Parse(time.DateOnly, strings.Trim(fields[0], " "))
+		dateText := strings.Trim(fields[0], " ")
+		date, err := time.Parse(time.DateOnly, dateText)
 		if err != nil {
-			return nil, err
+			skipped = append(skipped, SkippedRow{
+				Line:   line,
+				Reason: `bad date "` + dateText + `"`,
+			})
+			continue
 		}
-		cents, err := parseAmount(strings.Trim(fields[2], " "))
+		amountText := strings.Trim(fields[2], " ")
+		cents, err := parseAmount(amountText)
 		if err != nil {
-			return nil, err
+			skipped = append(skipped, SkippedRow{
+				Line:   line,
+				Reason: `bad amount "` + amountText + `"`,
+			})
+			continue
 		}
 		transactions = append(transactions, Transaction{
 			Date:        date,
@@ -79,6 +123,7 @@ func readExport(r io.Reader) ([]Transaction, error) {
 			AmountCents: cents,
 		})
 	}
+	return transactions, skipped, nil
 }
 
 // parseAmount converts an amount written as digits with an optional leading
@@ -128,144 +173,156 @@ func parseAmount(s string) (*big.Int, error) {
 	return cents, nil
 }
 
-type cleanState int
+// sourceLine is one line of the export, without its line ending.
+type sourceLine struct {
+	text string
+	num  int // 1-based line number in the file
+}
+
+// splitLines splits the input at \n or \r\n, keeping a \r that is not followed
+// by \n as part of the line, except for a single trailing \r at end of input.
+func splitLines(data []byte) []sourceLine {
+	var lines []sourceLine
+	for num := 1; len(data) > 0; num++ {
+		idx := bytes.IndexByte(data, '\n')
+		if idx < 0 {
+			// As in encoding/csv, drop a single trailing \r before EOF.
+			// Lone \r characters elsewhere stay part of the line.
+			if data[len(data)-1] == '\r' {
+				data = data[:len(data)-1]
+			}
+			lines = append(lines, sourceLine{text: string(data), num: num})
+			break
+		}
+		text := data[:idx]
+		if len(text) > 0 && text[len(text)-1] == '\r' {
+			text = text[:len(text)-1]
+		}
+		lines = append(lines, sourceLine{text: string(text), num: num})
+		data = data[idx+1:]
+	}
+	return lines
+}
+
+type rowState int
 
 const (
-	fieldStart cleanState = iota
+	fieldStart rowState = iota
 	inQuotes
 	afterClosingQuote
 	inUnquoted
 )
 
-// exportReader removes spaces immediately outside quoted fields so that a
-// strict encoding/csv reader accepts them. Everything else is passed through
-// unchanged; the reader tracks quote pairs itself so commas, line breaks, and
-// doubled quotes inside a quoted field are never mistaken for field boundaries.
-type exportReader struct {
-	br      *bufio.Reader
-	state   cleanState
-	pending []byte
-	out     []byte
-	done    bool
-}
+// parseRow reads one row starting at lines[start] and reports the index of the
+// first line after it. Spaces immediately outside quoted fields are ignored,
+// and a sound quoted value may span several lines. It returns false when the
+// row has broken quotes.
+func parseRow(lines []sourceLine, start int) ([]string, int, bool) {
+	var fields []string
+	var field []byte
+	var pending []byte // spaces just outside quotes
+	quoted := false
+	state := fieldStart
 
-func (e *exportReader) Read(p []byte) (int, error) {
-	if len(p) == 0 {
-		return 0, nil
-	}
-	for len(e.out) == 0 && !e.done {
-		if err := e.step(); err != nil {
-			return 0, err
-		}
-	}
-	if len(e.out) == 0 {
-		return 0, io.EOF
-	}
-	n := copy(p, e.out)
-	e.out = e.out[n:]
-	return n, nil
-}
-
-func (e *exportReader) step() error {
-	switch e.state {
-	case fieldStart:
-		b, err := e.br.ReadByte()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				e.out = append(e.out, e.pending...)
-				e.pending = e.pending[:0]
-				e.done = true
-				return nil
-			}
-			return err
-		}
-		if b == ' ' {
-			e.pending = append(e.pending, b)
-			return nil
-		}
-		if b == '"' {
-			e.pending = e.pending[:0]
-			e.out = append(e.out, '"')
-			e.state = inQuotes
-		} else if b == ',' || b == '\r' || b == '\n' {
-			e.out = append(e.out, e.pending...)
-			e.pending = e.pending[:0]
-			e.out = append(e.out, b)
+	finishField := func() {
+		if quoted {
+			fields = append(fields, string(field))
 		} else {
-			e.out = append(e.out, e.pending...)
-			e.pending = e.pending[:0]
-			e.out = append(e.out, b)
-			e.state = inUnquoted
+			fields = append(fields, string(append(pending, field...)))
 		}
-	case inQuotes:
-		b, err := e.br.ReadByte()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				// Leave the unclosed quote for encoding/csv to reject.
-				e.done = true
-				return nil
+		pending = pending[:0]
+		field = field[:0]
+		quoted = false
+		state = fieldStart
+	}
+
+	for lineIdx := start; lineIdx < len(lines); lineIdx++ {
+		text := lines[lineIdx].text
+		for pos := 0; pos <= len(text); pos++ {
+			atEnd := pos == len(text)
+			var b byte
+			if !atEnd {
+				b = text[pos]
 			}
-			return err
-		}
-		if b != '"' {
-			e.out = append(e.out, b)
-			return nil
-		}
-		next, err := e.br.ReadByte()
-		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				return err
+			switch state {
+			case fieldStart:
+				if atEnd {
+					finishField()
+					return fields, lineIdx + 1, true
+				}
+				switch {
+				case b == ' ':
+					pending = append(pending, b)
+				case b == '"':
+					pending = pending[:0]
+					quoted = true
+					state = inQuotes
+				case b == ',':
+					finishField()
+				default:
+					field = append(field, pending...)
+					pending = pending[:0]
+					field = append(field, b)
+					state = inUnquoted
+				}
+			case inQuotes:
+				if atEnd {
+					// The line break is inside the quoted value; go on with
+					// the next line.
+					field = append(field, '\n')
+					break
+				}
+				if b != '"' {
+					field = append(field, b)
+					break
+				}
+				if pos+1 < len(text) {
+					switch text[pos+1] {
+					case '"':
+						field = append(field, '"')
+						pos++
+					case ',':
+						finishField()
+						pos++ // consume the comma after the closing quote
+					case ' ':
+						state = afterClosingQuote
+						pending = pending[:0]
+					default:
+						return nil, 0, false
+					}
+				} else {
+					finishField()
+					return fields, lineIdx + 1, true
+				}
+			case afterClosingQuote:
+				if atEnd {
+					finishField()
+					return fields, lineIdx + 1, true
+				}
+				switch {
+				case b == ' ':
+					pending = append(pending, b)
+				case b == ',':
+					finishField()
+				default:
+					return nil, 0, false
+				}
+			case inUnquoted:
+				if atEnd {
+					finishField()
+					return fields, lineIdx + 1, true
+				}
+				switch {
+				case b == '"':
+					return nil, 0, false
+				case b == ',':
+					finishField()
+				default:
+					field = append(field, b)
+				}
 			}
-			e.out = append(e.out, '"')
-			e.state = afterClosingQuote
-			return nil
-		}
-		if next == '"' {
-			e.out = append(e.out, '"', '"')
-			return nil
-		}
-		if err := e.br.UnreadByte(); err != nil {
-			return err
-		}
-		e.out = append(e.out, '"')
-		e.state = afterClosingQuote
-	case afterClosingQuote:
-		b, err := e.br.ReadByte()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				e.pending = e.pending[:0]
-				e.done = true
-				return nil
-			}
-			return err
-		}
-		if b == ' ' {
-			e.pending = append(e.pending, b)
-			return nil
-		}
-		if b == ',' || b == '\r' || b == '\n' {
-			e.pending = e.pending[:0]
-			e.out = append(e.out, b)
-			e.state = fieldStart
-			return nil
-		}
-		e.out = append(e.out, e.pending...)
-		e.pending = e.pending[:0]
-		e.out = append(e.out, b)
-		e.state = inUnquoted
-	case inUnquoted:
-		b, err := e.br.ReadByte()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				e.done = true
-				return nil
-			}
-			return err
-		}
-		e.out = append(e.out, b)
-		if b == ',' || b == '\r' || b == '\n' {
-			e.state = fieldStart
 		}
 	}
-	return nil
+	// Reached the end of the file with a quote still open.
+	return nil, 0, false
 }
