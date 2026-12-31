@@ -23,9 +23,12 @@ type Month struct {
 }
 
 // ByMonth adds up transactions by month and category, oldest month first.
-// AmountCents is negative for money spent, so each transaction's amount is
-// negated before adding it up. Months with no transactions, or with only 0.00
-// transactions, are left out. The transactions and their amounts are untouched.
+// Transactions in the category "Income" are left out. AmountCents is negative
+// for money spent, so each other transaction's amount is negated before adding
+// it up: money coming in is a refund that lowers its category in the month it
+// arrives, which can take the category and the month's total to zero or below.
+// Months with no spending or refund, or with only 0.00 transactions, are left
+// out. The transactions and their amounts are untouched.
 func ByMonth(transactions []bank.Transaction, rules category.Rules) []Month {
 	type totals struct {
 		month      Month
@@ -34,6 +37,10 @@ func ByMonth(transactions []bank.Transaction, rules category.Rules) []Month {
 	}
 	byName := make(map[string]*totals)
 	for _, tx := range transactions {
+		name := rules.Category(tx)
+		if name == "Income" {
+			continue
+		}
 		key := tx.Date.Format("2006-01")
 		m := byName[key]
 		if m == nil {
@@ -48,7 +55,6 @@ func ByMonth(transactions []bank.Transaction, rules category.Rules) []Month {
 		if amount.Sign() != 0 {
 			m.active = true
 		}
-		name := rules.Category(tx)
 		cents := m.categories[name]
 		if cents == nil {
 			cents = new(big.Int)

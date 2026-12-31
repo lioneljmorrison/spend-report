@@ -2,7 +2,6 @@ package spending_test
 
 import (
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/lioneljmorrison/spend-report/bank"
@@ -10,36 +9,36 @@ import (
 	"github.com/lioneljmorrison/spend-report/spending"
 )
 
-func TestByMonthAddsUpOneMonthSample(t *testing.T) {
-	txs, sampleRules := loadSample(t, "one-month")
-	// Only the money spent matters here, so leave out the salary.
-	txs = slices.DeleteFunc(txs, func(tx bank.Transaction) bool {
-		return tx.AmountCents.Sign() > 0
-	})
-	checkMonths(t, spending.ByMonth(txs, sampleRules), []string{
-		"2026-01 Groceries 8525",
-		"2026-01 Travel 2000",
-		"2026-01 Other 1550",
-		"2026-01 Eating out 450",
-		"2026-01 total 12525",
-	})
-}
-
-func TestByMonthAddsUpSampleMonthsBeforeRefund(t *testing.T) {
-	txs, sampleRules := loadSample(t, "refunds")
-	months := spending.ByMonth(txs, sampleRules)
-	if len(months) < 2 {
-		t.Fatalf("got %d months, want at least 2", len(months))
+func TestByMonthAddsUpSamples(t *testing.T) {
+	tests := []struct {
+		sample string
+		want   []string
+	}{
+		{"one-month", []string{
+			"2026-01 Groceries 8525",
+			"2026-01 Travel 2000",
+			"2026-01 Other 1550",
+			"2026-01 Eating out 450",
+			"2026-01 total 12525",
+		}},
+		{"refunds", []string{
+			"2026-01 Groceries 1875",
+			"2026-01 Home 1875",
+			"2026-01 total 3750",
+			"2026-02 Home 6000",
+			"2026-02 Groceries 4210",
+			"2026-02 total 10210",
+			"2026-03 Groceries 999",
+			"2026-03 Home -6000",
+			"2026-03 total -5001",
+		}},
 	}
-	// The refund arrives in the third month.
-	checkMonths(t, months[:2], []string{
-		"2026-01 Groceries 1875",
-		"2026-01 Home 1875",
-		"2026-01 total 3750",
-		"2026-02 Home 6000",
-		"2026-02 Groceries 4210",
-		"2026-02 total 10210",
-	})
+	for _, tt := range tests {
+		t.Run(tt.sample, func(t *testing.T) {
+			txs, sampleRules := loadSample(t, tt.sample)
+			checkMonths(t, spending.ByMonth(txs, sampleRules), tt.want)
+		})
+	}
 }
 
 func loadSample(t *testing.T, sample string) ([]bank.Transaction, category.Rules) {
