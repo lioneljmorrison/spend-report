@@ -3,6 +3,7 @@ package bank_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,9 +12,12 @@ import (
 
 func TestReadExportLoadsFile(t *testing.T) {
 	path := writeExportFile(t, "Date,Description,Amount\n2028-07-05, \"Market, North\" ,-7\n2028-07-01,Refund,7.25\n")
-	got, err := bank.ReadExport(path)
+	got, skipped, err := bank.ReadExport(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(skipped) != 0 {
+		t.Errorf("skipped %v, want no skipped rows", skipped)
 	}
 	want := map[string]struct {
 		date  string
@@ -40,16 +44,31 @@ func TestReadExportLoadsFile(t *testing.T) {
 	}
 }
 
+func TestReadExportSkipsInvalidRowOfFile(t *testing.T) {
+	path := writeExportFile(t, "Date,Description,Amount\n2028-07-01,Refund,7.255\n2028-07-05,Market,-7\n")
+	got, skipped, err := bank.ReadExport(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Description != "Market" {
+		t.Errorf("got transactions %v, want only Market", got)
+	}
+	want := []bank.SkippedRow{{Line: 2, Reason: `bad amount "7.255"`}}
+	if !slices.Equal(skipped, want) {
+		t.Errorf("skipped rows = %v, want %v", skipped, want)
+	}
+}
+
 func TestReadExportReturnsInvalidFileError(t *testing.T) {
-	path := writeExportFile(t, "Date,Description,Amount\n2028-07-05,Market,-7\n2028-07-01,Refund,7.255\n")
-	if _, err := bank.ReadExport(path); err == nil {
-		t.Fatal("loaded a file with an invalid transaction")
+	path := writeExportFile(t, "Date,Memo,Amount\n2028-07-05,Market,-7\n")
+	if _, _, err := bank.ReadExport(path); err == nil {
+		t.Fatal("loaded a file with an invalid header")
 	}
 }
 
 func TestReadExportReturnsMissingFileError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.csv")
-	if _, err := bank.ReadExport(path); err == nil {
+	if _, _, err := bank.ReadExport(path); err == nil {
 		t.Fatal("loaded a file that does not exist")
 	}
 }

@@ -32,6 +32,11 @@ func TestByMonthAddsUpSamples(t *testing.T) {
 			"2026-03 Home -6000",
 			"2026-03 total -5001",
 		}},
+		{"bad-rows", []string{
+			"2026-04 Groceries 1200",
+			"2026-04 Eating out 325",
+			"2026-04 total 1525",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.sample, func(t *testing.T) {
@@ -41,6 +46,7 @@ func TestByMonthAddsUpSamples(t *testing.T) {
 	}
 }
 
+// loadSample returns the rows of a sample that can be read, and its rules.
 func loadSample(t *testing.T, sample string) ([]bank.Transaction, category.Rules) {
 	t.Helper()
 	dir := filepath.Join("..", "samples", sample)
@@ -48,7 +54,7 @@ func loadSample(t *testing.T, sample string) ([]bank.Transaction, category.Rules
 	if err != nil {
 		t.Fatal(err)
 	}
-	txs, err := bank.ReadExport(filepath.Join(dir, "export.csv"))
+	txs, _, err := bank.ReadExport(filepath.Join(dir, "export.csv"))
 	if err != nil {
 		t.Fatal(err)
 	}
