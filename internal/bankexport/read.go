@@ -20,40 +20,56 @@ type Transaction struct {
 
 var header = []string{"Date", "Description", "Amount"}
 
-// Read reads every transaction in the bank export CSV, in record order.
-// It returns an error if the header or any row is malformed.
-func Read(r io.Reader) ([]Transaction, error) {
+// Skipped is a row left out of the export, with its 1-based starting line and
+// the reason it was skipped.
+type Skipped struct {
+	Line   int
+	Reason string
+}
+
+// Read returns the valid transactions in the bank export CSV in file order, the
+// skipped rows in file order, and an error. Rows with the wrong number of
+// columns, a bad date, or a bad amount are left out and reported as skipped rows
+// with their 1-based starting line and a reason. It returns an error if the
+// header is invalid or the CSV cannot be read.
+func Read(r io.Reader) ([]Transaction, []Skipped, error) {
 	cr := csv.NewReader(r)
 	cr.FieldsPerRecord = -1 // Validate field counts here, treating blank lines as no row.
 
 	fields, err := cr.Read()
 	if err != nil {
-		return nil, fmt.Errorf("bankexport: read header: %w", err)
+		return nil, nil, fmt.Errorf("bankexport: read header: %w", err)
 	}
 	if !isHeader(fields) {
-		return nil, fmt.Errorf("bankexport: invalid header %q, want Date,Description,Amount", fields)
+		return nil, nil, fmt.Errorf("bankexport: invalid header %q, want Date,Description,Amount", fields)
 	}
 
 	var transactions []Transaction
+	var skipped []Skipped
 	for {
 		fields, err := cr.Read()
 		if errors.Is(err, io.EOF) {
-			return transactions, nil
+			return transactions, skipped, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("bankexport: read row: %w", err)
+			return nil, nil, fmt.Errorf("bankexport: read row: %w", err)
 		}
 		if isBlankRecord(fields) {
 			continue
 		}
+		line, _ := cr.FieldPos(0)
 		if len(fields) != len(header) {
-			return nil, fmt.Errorf("bankexport: row has %d fields, want %d", len(fields), len(header))
+			skipped = append(skipped, Skipped{
+				Line:   line,
+				Reason: fmt.Sprintf("expected %d columns, found %d", len(header), len(fields)),
+			})
+			continue
 		}
 
-		tx, err := parseTransaction(fields)
-		if err != nil {
-			line, _ := cr.FieldPos(0)
-			return nil, fmt.Errorf("bankexport: line %d: %w", line, err)
+		tx, reason := parseTransaction(fields)
+		if reason != "" {
+			skipped = append(skipped, Skipped{Line: line, Reason: reason})
+			continue
 		}
 		transactions = append(transactions, tx)
 	}
@@ -75,20 +91,23 @@ func isBlankRecord(fields []string) bool {
 	return len(fields) == 1 && strings.TrimSpace(fields[0]) == ""
 }
 
-func parseTransaction(fields []string) (Transaction, error) {
-	date, err := parseDate(strings.TrimSpace(fields[0]))
+// parseTransaction returns the reason a row cannot be used, or "" if it is valid.
+func parseTransaction(fields []string) (Transaction, string) {
+	dateText := strings.TrimSpace(fields[0])
+	date, err := parseDate(dateText)
 	if err != nil {
-		return Transaction{}, err
+		return Transaction{}, fmt.Sprintf("bad date \"%s\"", dateText)
 	}
-	cents, err := parseAmountCents(strings.TrimSpace(fields[2]))
+	amountText := strings.TrimSpace(fields[2])
+	cents, err := parseAmountCents(amountText)
 	if err != nil {
-		return Transaction{}, err
+		return Transaction{}, fmt.Sprintf("bad amount \"%s\"", amountText)
 	}
 	return Transaction{
 		Date:        date,
 		Description: strings.TrimSpace(fields[1]),
 		AmountCents: cents,
-	}, nil
+	}, ""
 }
 
 func parseDate(s string) (time.Time, error) {
