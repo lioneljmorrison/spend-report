@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,10 +34,9 @@ func readSample(t *testing.T, name, file string) string {
 	return string(b)
 }
 
-func readMonthlyTextSample(t *testing.T, name string) string {
-	t.Helper()
-	text, _, _ := strings.Cut(readSample(t, name, "report.txt"), "\nAll months\n")
-	return text
+// amountLine is a category or total line of the text report.
+func amountLine(name, amount string) string {
+	return fmt.Sprintf("  %-20s%12s\n", name, amount)
 }
 
 func writeFile(t *testing.T, content string) string {
@@ -79,13 +79,7 @@ func TestRunSamples(t *testing.T) {
 					wantErr = skippedInSample // the CSV itself has no place for them
 				}
 				args := []string{"-categories", samplePath(name, "categories.csv"), "-format", f.format, samplePath(name, "export.csv")}
-				wantOut := ""
-				if f.format == "text" {
-					wantOut = readMonthlyTextSample(t, name)
-				} else {
-					wantOut = readSample(t, name, f.file)
-				}
-				checkRun(t, args, wantOut, wantErr)
+				checkRun(t, args, readSample(t, name, f.file), wantErr)
 			})
 		}
 	}
@@ -95,38 +89,67 @@ func TestRunDefaultsToText(t *testing.T) {
 	for _, name := range []string{"refunds", "bad-rows"} {
 		t.Run(name, func(t *testing.T) {
 			args := []string{"-categories", samplePath(name, "categories.csv"), samplePath(name, "export.csv")}
-			checkRun(t, args, readMonthlyTextSample(t, name), "")
+			checkRun(t, args, readSample(t, name, "report.txt"), "")
 		})
 	}
 }
 
-func TestRunTextEndsWithSkippedRows(t *testing.T) {
+func TestRunTextSkippedRowsBeforeAllMonths(t *testing.T) {
 	categories := writeFile(t, "Match,Category\nmint,Tea\nmetro,Travel\n")
 	export := writeFile(t, "Date,Description,Amount\n"+
 		"2027-02-03,Metro,-1.20\n"+
 		"soon,Mint,-4.00\n"+
 		"2027-01-02,Mint,-3.40\n"+
 		"2027-02-04,Metro,unknown\n")
-	const want = `Spending report
-
-2027-01
-  Tea                         3.40
-  Total                       3.40
-
-2027-02
-  Travel                      1.20
-  Total                       1.20
-
-Skipped rows
-  line 3: bad date "soon"
-  line 5: bad amount "unknown"
-`
+	want := "Spending report\n" +
+		"\n2027-01\n" + amountLine("Tea", "3.40") + amountLine("Total", "3.40") +
+		"\n2027-02\n" + amountLine("Travel", "1.20") + amountLine("Total", "1.20") +
+		"\nSkipped rows\n  line 3: bad date \"soon\"\n  line 5: bad amount \"unknown\"\n" +
+		"\nAll months\n" + amountLine("Tea", "3.40") + amountLine("Travel", "1.20") + amountLine("Total", "4.60")
 	t.Run("default", func(t *testing.T) {
 		checkRun(t, []string{"-categories", categories, export}, want, "")
 	})
 	t.Run("explicit text", func(t *testing.T) {
 		checkRun(t, []string{"-categories", categories, "-format", "text", export}, want, "")
 	})
+}
+
+// All months is for an export that lists more than one month. A month with
+// only zero amounts, only income or only skipped rows is not listed, so it
+// does not count.
+func TestRunAllMonthsOnlyForSeveralMonths(t *testing.T) {
+	categories := writeFile(t, "Match,Category\nmint,Tea\nmetro,Travel\npayroll,Income\n")
+	travelFeb := "\n2027-02\n" + amountLine("Travel", "1.20") + amountLine("Total", "1.20")
+	tests := []struct {
+		name, rows, want string
+	}{
+		{
+			"one month",
+			"2027-02-03,Metro,-1.20\n",
+			"Spending report\n" + travelFeb,
+		},
+		{
+			"a month with only zero amounts",
+			"2027-01-02,Mint,0.00\n2027-02-03,Metro,-1.20\n",
+			"Spending report\n" + travelFeb,
+		},
+		{
+			"a month with only income",
+			"2027-01-28,Acme Payroll,2100.00\n2027-02-03,Metro,-1.20\n",
+			"Spending report\n" + travelFeb,
+		},
+		{
+			"a month with only skipped rows",
+			"2027-01-28,Mint,ten\n2027-02-03,Metro,-1.20\n",
+			"Spending report\n" + travelFeb + "\nSkipped rows\n  line 2: bad amount \"ten\"\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			export := writeFile(t, "Date,Description,Amount\n"+tt.rows)
+			checkRun(t, []string{"-categories", categories, export}, tt.want, "")
+		})
+	}
 }
 
 // Even when no row can be read, the command says so and succeeds.
