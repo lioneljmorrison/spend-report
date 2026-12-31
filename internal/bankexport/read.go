@@ -87,8 +87,11 @@ func isHeader(fields []string) bool {
 	return true
 }
 
+// isBlankRecord reports whether a record came from a line of unquoted spaces
+// or tabs. encoding/csv drops truly empty lines; a one-field record holding ""
+// is a quoted empty row, not a blank line.
 func isBlankRecord(fields []string) bool {
-	return len(fields) == 1 && strings.TrimSpace(fields[0]) == ""
+	return len(fields) == 1 && fields[0] != "" && strings.TrimSpace(fields[0]) == ""
 }
 
 // parseTransaction returns the reason a row cannot be used, or "" if it is valid.
