@@ -2,8 +2,10 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -17,7 +19,10 @@ const (
 )
 
 // Text returns the text report for the months and skipped rows, in the order
-// they are given. Amounts are formatted from integer cents without floats.
+// they are given. When there is more than one month, it ends with an "All months"
+// section that adds up each category over those months, followed by the total
+// of everything. Amounts are formatted from integer cents without floats, and
+// the given months are not modified.
 func Text(months []spending.Month, skipped []bankexport.Skipped) string {
 	var b strings.Builder
 	b.WriteString("Spending report\n")
@@ -36,7 +41,52 @@ func Text(months []spending.Month, skipped []bankexport.Skipped) string {
 			fmt.Fprintf(&b, "  line %d: %s\n", row.Line, row.Reason)
 		}
 	}
+	if len(months) > 1 {
+		writeAllMonths(&b, months)
+	}
 	return b.String()
+}
+
+// writeAllMonths appends the section that sums every category of the given
+// months, largest sum first with equal sums by name, then the total.
+func writeAllMonths(b *strings.Builder, months []spending.Month) {
+	sums := make(map[string]*big.Int)
+	for _, m := range months {
+		for _, c := range m.Categories {
+			sum := sums[c.Category]
+			if sum == nil {
+				sum = new(big.Int)
+				sums[c.Category] = sum
+			}
+			sum.Add(sum, centsOrZero(c.AmountCents))
+		}
+	}
+
+	categories := make([]spending.CategoryAmount, 0, len(sums))
+	total := new(big.Int)
+	for name, sum := range sums {
+		categories = append(categories, spending.CategoryAmount{Category: name, AmountCents: sum})
+		total.Add(total, sum)
+	}
+	slices.SortFunc(categories, func(a, b spending.CategoryAmount) int {
+		if c := b.AmountCents.Cmp(a.AmountCents); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Category, b.Category)
+	})
+
+	b.WriteString("\nAll months\n")
+	for _, c := range categories {
+		writeAmountLine(b, c.Category, c.AmountCents)
+	}
+	writeAmountLine(b, "Total", total)
+}
+
+func centsOrZero(cents *big.Int) *big.Int {
+	if cents == nil {
+		return new(big.Int)
+	}
+	return cents
 }
 
 func writeAmountLine(b *strings.Builder, name string, cents *big.Int) {
