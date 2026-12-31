@@ -88,12 +88,16 @@ func writeLine(b *strings.Builder, name string, cents *big.Int) {
 	if pad := nameWidth - utf8.RuneCountInString(name); pad > 0 {
 		b.WriteString(strings.Repeat(" ", pad))
 	}
-	b.WriteString(formatAmount(cents))
+	amount := formatAmount(cents)
+	if pad := amountWidth - len(amount); pad > 0 {
+		b.WriteString(strings.Repeat(" ", pad))
+	}
+	b.WriteString(amount)
 	b.WriteByte('\n')
 }
 
 // formatAmount renders an exact number of cents with two decimal places,
-// right-aligned in amountWidth characters, with no digit grouping.
+// with no padding and no digit grouping.
 func formatAmount(cents *big.Int) string {
 	if cents == nil {
 		cents = new(big.Int)
@@ -106,9 +110,5 @@ func formatAmount(cents *big.Int) string {
 	if len(digits) < 3 {
 		digits = strings.Repeat("0", 3-len(digits)) + digits
 	}
-	amount := sign + digits[:len(digits)-2] + "." + digits[len(digits)-2:]
-	if pad := amountWidth - len(amount); pad > 0 {
-		amount = strings.Repeat(" ", pad) + amount
-	}
-	return amount
+	return sign + digits[:len(digits)-2] + "." + digits[len(digits)-2:]
 }

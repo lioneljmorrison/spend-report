@@ -14,8 +14,8 @@ A CSV file with a header and three columns: `Date,Description,Amount`.
 - A date is `YYYY-MM-DD`. An amount is an optional minus sign, digits, and
   optionally a point with one or two digits. Spaces around a value are ignored.
 - A negative amount is money spent. A positive one is money coming in.
-- A row that cannot be read is skipped, never guessed at, and the report says
-  which line and why.
+- A row that cannot be read is skipped, never guessed at, and the text and JSON
+  reports list each skipped row's line and reason; the CSV report omits them.
 
 ## Categories
 

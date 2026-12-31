@@ -14,10 +14,22 @@ import (
 
 func main() {
 	categories := flag.String("categories", "", "path to the categories CSV file")
-	format := flag.String("format", "text", "report format (text)")
+	format := flag.String("format", "text", "report format (text, csv or json)")
 	flag.Parse()
 
-	if *format != "text" {
+	var makeReport func([]spending.Month, []bank.SkippedRow) (string, error)
+	switch *format {
+	case "text":
+		makeReport = func(months []spending.Month, skipped []bank.SkippedRow) (string, error) {
+			return report.Text(months, skipped), nil
+		}
+	case "csv":
+		makeReport = func(months []spending.Month, skipped []bank.SkippedRow) (string, error) {
+			return report.CSV(months)
+		}
+	case "json":
+		makeReport = report.JSON
+	default:
 		fmt.Fprintf(os.Stderr, "spend: unsupported format %q\n", *format)
 		os.Exit(1)
 	}
@@ -41,8 +53,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	text := report.Text(spending.ByMonth(transactions, rules), skipped)
-	if _, err := os.Stdout.WriteString(text); err != nil {
+	out, err := makeReport(spending.ByMonth(transactions, rules), skipped)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "spend: %v\n", err)
+		os.Exit(1)
+	}
+	if _, err := os.Stdout.WriteString(out); err != nil {
 		fmt.Fprintf(os.Stderr, "spend: %v\n", err)
 		os.Exit(1)
 	}
