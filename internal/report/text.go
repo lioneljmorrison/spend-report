@@ -1,8 +1,11 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"math/big"
+	"slices"
 
 	"github.com/lioneljmorrison/spend-report/internal/export"
 )
@@ -37,11 +40,62 @@ func WriteText(w io.Writer, months []MonthSpend, skipped []export.Skipped) error
 			}
 		}
 	}
+	if len(months) >= 2 {
+		// Combined sums can exceed int64, so keep them exact in big.Int.
+		combined := map[string]*big.Int{}
+		total := new(big.Int)
+		for _, month := range months {
+			for _, category := range month.Categories {
+				sum := combined[category.Category]
+				if sum == nil {
+					sum = new(big.Int)
+					combined[category.Category] = sum
+				}
+				amount := big.NewInt(category.Amount)
+				sum.Add(sum, amount)
+				total.Add(total, amount)
+			}
+		}
+		cats := make([]categoryTotal, 0, len(combined))
+		for category, amount := range combined {
+			cats = append(cats, categoryTotal{Category: category, Amount: amount})
+		}
+		slices.SortFunc(cats, func(a, b categoryTotal) int {
+			if c := b.Amount.Cmp(a.Amount); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.Category, b.Category)
+		})
+		if _, err := io.WriteString(w, "\nAll months\n"); err != nil {
+			return err
+		}
+		for _, category := range cats {
+			if err := writeTextBigRow(w, category.Category, category.Amount); err != nil {
+				return err
+			}
+		}
+		if err := writeTextBigRow(w, "Total", total); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
+type categoryTotal struct {
+	Category string
+	Amount   *big.Int
+}
+
 func writeTextRow(w io.Writer, name string, amount int64) error {
-	_, err := fmt.Fprintf(w, "  %-20s%12s\n", name, formatHundredths(amount))
+	return writeTextAmount(w, name, formatHundredths(amount))
+}
+
+func writeTextBigRow(w io.Writer, name string, amount *big.Int) error {
+	return writeTextAmount(w, name, formatBigHundredths(amount))
+}
+
+func writeTextAmount(w io.Writer, name, amount string) error {
+	_, err := fmt.Fprintf(w, "  %-20s%12s\n", name, amount)
 	return err
 }
 
@@ -61,4 +115,15 @@ func formatHundredths(amount int64) string {
 		sign = "-"
 	}
 	return fmt.Sprintf("%s%d.%02d", sign, magnitude/100, magnitude%100)
+}
+
+// formatBigHundredths converts an exact count of hundredths of arbitrary size
+// into a signed decimal string with two fractional digits.
+func formatBigHundredths(amount *big.Int) string {
+	sign := ""
+	if amount.Sign() < 0 {
+		sign = "-"
+	}
+	whole, frac := new(big.Int).QuoRem(new(big.Int).Abs(amount), big.NewInt(100), new(big.Int))
+	return fmt.Sprintf("%s%s.%02d", sign, whole.String(), frac.Int64())
 }

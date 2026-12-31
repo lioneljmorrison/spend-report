@@ -47,7 +47,6 @@ func TestSpendSampleReports(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, _, _ = bytes.Cut(want, []byte("\nAll months\n"))
 			for _, format := range formats {
 				t.Run(format.name, func(t *testing.T) {
 					args := []string{"-categories", spendSample(sample, "categories.csv")}
@@ -172,7 +171,7 @@ func TestRunReportsOutputFailure(t *testing.T) {
 				t.Error("run reported success after its output failed")
 			}
 			if !strings.Contains(stderr.String(), want.Error()) {
-				t.Errorf("stderr = %q, want it to include %q", stderr.String(), want)
+				t.Errorf("stderr = %q, want it to include %q", stderr.String(), want.Error())
 			}
 		})
 	}
