@@ -68,7 +68,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var writeErr error
 	switch *format {
 	case "text":
-		writeErr = rep.WriteText(stdout)
+		writeErr = rep.WriteMonthlyText(stdout)
 	case "csv":
 		if writeErr = rep.WriteCSV(stdout); writeErr == nil {
 			// CSV has no skipped rows: say which rows were left out on stderr,
