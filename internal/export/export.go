@@ -2,12 +2,14 @@
 package export
 
 import (
-	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lioneljmorrison/spend-report/internal/csvrow"
 )
 
 // Transaction is one row of a bank export.
@@ -23,9 +25,10 @@ type Skipped struct {
 	Reason string
 }
 
-// headerLine spells out the required column names in order, which Read checks
-// against the first row's parsed values.
-const headerLine = "Date,Description,Amount"
+// headerNames are the required column names in order. Read checks the first
+// row's parsed column names against them, so a header with quotes or spaces
+// around its names is accepted.
+var headerNames = []string{"Date", "Description", "Amount"}
 
 // Read reads a whole bank export.
 //
@@ -37,164 +40,44 @@ func Read(r io.Reader) ([]Transaction, []Skipped, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("export: reading the file: %w", err)
 	}
-	p := &parser{data: data, line: 1}
+	rows := csvrow.NewReader(data)
 
-	head, ok, end := p.parseLine()
-	if !ok || len(head) != 3 || head[0] != "Date" || head[1] != "Description" || head[2] != "Amount" {
-		return nil, nil, fmt.Errorf("export: not a bank export: first line is not the header %q", headerLine)
+	// The shared reader passes over blank lines, so the header must also be
+	// checked to be on line 1.
+	head, ok := rows.Next()
+	if !ok || head.Line != 1 || head.BadQuoting || !slices.Equal(head.Fields, headerNames) {
+		return nil, nil, fmt.Errorf("export: not a bank export: first line is not the header %q", strings.Join(headerNames, ","))
 	}
-	p.skipLine(end)
 
 	var txs []Transaction
 	var skipped []Skipped
-	for p.pos < len(p.data) {
-		start, startLine := p.pos, p.line
-		lineEnd := p.physicalLineEnd(start)
-		if isBlank(p.data[start:lineEnd], lineEnd < len(p.data)) {
-			p.pos, p.line = lineEnd+1, startLine+1
-			continue
-		}
-		fields, ok, end := p.parseLine()
+	for {
+		row, ok := rows.Next()
 		if !ok {
-			skipped = append(skipped, Skipped{Line: startLine, Reason: "bad quoting"})
-			// Only the line the row starts on is lost; reading resumes on
-			// the very next line, however far the open quote seemed to run.
-			p.pos, p.line = lineEnd+1, startLine+1
+			break
+		}
+		if row.BadQuoting {
+			skipped = append(skipped, Skipped{Line: row.Line, Reason: "bad quoting"})
 			continue
 		}
-		p.skipLine(end)
+		fields := row.Fields
 		if len(fields) != 3 {
-			skipped = append(skipped, Skipped{Line: startLine, Reason: fmt.Sprintf("expected 3 columns, found %d", len(fields))})
+			skipped = append(skipped, Skipped{Line: row.Line, Reason: fmt.Sprintf("expected 3 columns, found %d", len(fields))})
 			continue
 		}
 		date, dateOK := parseDate(fields[0])
 		if !dateOK {
-			skipped = append(skipped, Skipped{Line: startLine, Reason: fmt.Sprintf("bad date %q", fields[0])})
+			skipped = append(skipped, Skipped{Line: row.Line, Reason: fmt.Sprintf("bad date %q", fields[0])})
 			continue
 		}
 		amount, amountOK := parseAmount(fields[2])
 		if !amountOK {
-			skipped = append(skipped, Skipped{Line: startLine, Reason: fmt.Sprintf("bad amount %q", fields[2])})
+			skipped = append(skipped, Skipped{Line: row.Line, Reason: fmt.Sprintf("bad amount %q", fields[2])})
 			continue
 		}
 		txs = append(txs, Transaction{Date: date, Description: fields[1], Amount: amount})
 	}
 	return txs, skipped, nil
-}
-
-// parser walks the bytes of an export, keeping the line the position is on.
-type parser struct {
-	data []byte
-	pos  int
-	line int // the line number of data[pos], counting from 1
-}
-
-// parseLine parses the logical line that starts at p.pos. It returns the
-// values of its columns, whether the quoting is sound, and the index of the
-// line ending (len(data) at the end of the file). It does not move p.
-func (p *parser) parseLine() (fields []string, ok bool, end int) {
-	i := p.pos
-	for {
-		value, next, fieldOK := parseField(p.data, i)
-		if !fieldOK {
-			return nil, false, 0
-		}
-		fields = append(fields, value)
-		if next >= len(p.data) || p.data[next] != ',' {
-			return fields, true, next
-		}
-		i = next + 1
-	}
-}
-
-// skipLine moves p past the line that parseLine ended at, counting the line
-// breaks inside a quoted value as lines of their own.
-func (p *parser) skipLine(end int) {
-	next := end
-	if end < len(p.data) {
-		if p.data[end] == '\n' {
-			next = end + 1
-		} else { // a '\r' of a CRLF ending; parseField only returns it then
-			next = end + 2
-		}
-	}
-	p.line += bytes.Count(p.data[p.pos:next], []byte{'\n'})
-	p.pos = next
-}
-
-// physicalLineEnd returns the index of the line break that ends the physical
-// line starting at start, or len(data) if the line runs to the end.
-func (p *parser) physicalLineEnd(start int) int {
-	if i := bytes.IndexByte(p.data[start:], '\n'); i >= 0 {
-		return start + i
-	}
-	return len(p.data)
-}
-
-// parseField reads the value that starts at i. A value may be quoted; spaces
-// outside the quotes are ignored, spaces inside them belong to the value.
-// It returns the value and the index where the field ends: at the ',' that
-// separates it from the next column, at the line break that ends the row, or
-// at the end of the data. ok is false when the quoting is broken.
-func parseField(data []byte, i int) (value string, end int, ok bool) {
-	for i < len(data) && data[i] == ' ' {
-		i++
-	}
-	if i < len(data) && data[i] == '"' {
-		var sb strings.Builder
-		i++ // the opening quote
-		closed := false
-		for i < len(data) {
-			if data[i] == '"' {
-				if i+1 < len(data) && data[i+1] == '"' {
-					sb.WriteByte('"') // a quote written as ""
-					i += 2
-					continue
-				}
-				closed = true
-				i++
-				break
-			}
-			sb.WriteByte(data[i])
-			i++
-		}
-		if !closed {
-			return "", 0, false
-		}
-		value = sb.String()
-		for i < len(data) && data[i] == ' ' {
-			i++
-		}
-		// After the closing quote only spaces may come, then the comma or
-		// the end of the line.
-		if i < len(data) && data[i] != ',' && data[i] != '\n' && !(data[i] == '\r' && i+1 < len(data) && data[i+1] == '\n') {
-			return "", 0, false
-		}
-		return value, i, true
-	}
-	// An unquoted value runs to the comma or the end of the line; a quote
-	// anywhere in it is broken quoting.
-	start := i
-	for i < len(data) && data[i] != ',' && data[i] != '\n' {
-		if data[i] == '"' {
-			return "", 0, false
-		}
-		i++
-	}
-	raw := string(data[start:i])
-	if i < len(data) && i > start && data[i] == '\n' && raw[len(raw)-1] == '\r' {
-		raw = raw[:len(raw)-1] // the '\r' of a CRLF ending
-	}
-	return strings.Trim(raw, " "), i, true
-}
-
-// isBlank reports whether a physical line holds nothing but spaces, after
-// excluding the one '\r' that immediately precedes its '\n'.
-func isBlank(line []byte, hasLF bool) bool {
-	if hasLF && len(line) > 0 && line[len(line)-1] == '\r' {
-		line = line[:len(line)-1]
-	}
-	return strings.Trim(string(line), " ") == ""
 }
 
 // parseDate reads YYYY-MM-DD with all its zeros and checks it is a real day.

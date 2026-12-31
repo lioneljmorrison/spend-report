@@ -23,6 +23,8 @@ A CSV file with a header and two columns: `Match,Category`. A transaction is in
 the category of the first rule whose match appears anywhere in its description,
 in upper or lower case. One that no rule matches is in `Other`.
 
+- A categories file with a row that cannot be read, or with an empty match or
+  category, is refused with the line and the reason.
 - Transactions in the category `Income` are not spending and are left out.
 - Money coming in to any other category is a refund. It lowers that category in
   the month it arrives, which can take it to zero or below.
