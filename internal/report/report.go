@@ -8,8 +8,9 @@ import (
 	"github.com/lioneljmorrison/spend-report/internal/export"
 )
 
-// CategorySpend is the total spent in one category during a month, in
-// positive hundredths (so -5420 in an export is 5420 spent).
+// CategorySpend is the net spending in one category during a month, in
+// hundredths (so -5420 in an export is 5420 spent). Refunds can bring the net
+// amount to zero or below.
 type CategorySpend struct {
 	Category string
 	Amount   int64
@@ -23,13 +24,18 @@ type MonthSpend struct {
 }
 
 // ByMonth groups tx by calendar month (YYYY-MM in UTC) and category, negating
-// each amount so spending is positive hundredths. Every category with a
-// transaction in a month is listed, even at 0. Empty months are omitted;
-// months run oldest to newest, and categories run from largest amount to
-// smallest, breaking ties by name.
+// each amount so spending is positive hundredths. Transactions in the exact
+// category Income are skipped before a month or category entry is created.
+// A month is listed only when it has at least one other transaction, and every
+// category with a transaction in that month is listed, even at a zero or
+// negative balance. Months run oldest to newest, and categories run from
+// largest amount to smallest, breaking ties by name.
 func ByMonth(tx []export.Transaction) []MonthSpend {
 	byMonth := map[string]map[string]int64{}
 	for _, t := range tx {
+		if t.Category == "Income" {
+			continue
+		}
 		month := t.Date.UTC().Format("2006-01")
 		if byMonth[month] == nil {
 			byMonth[month] = map[string]int64{}
