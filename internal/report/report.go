@@ -117,9 +117,21 @@ func writeAll(w io.Writer, s string) error {
 	return nil
 }
 
-// WriteText writes the text report: one section per month, then skipped rows
-// if any, then a section adding up all months when there is more than one.
+// WriteText writes the complete text report: one section per month, then
+// skipped rows if any, then a section adding up all months when there is more
+// than one.
 func (r *Report) WriteText(w io.Writer) error {
+	return r.writeText(w, true)
+}
+
+// WriteMonthlyText writes the monthly text report: one section per month, then
+// skipped rows if any. Unlike WriteText, it stops before the All months
+// summary.
+func (r *Report) WriteMonthlyText(w io.Writer) error {
+	return r.writeText(w, false)
+}
+
+func (r *Report) writeText(w io.Writer, includeAllMonths bool) error {
 	var b strings.Builder
 	b.WriteString("Spending report\n")
 	for _, m := range r.months {
@@ -132,7 +144,7 @@ func (r *Report) WriteText(w io.Writer) error {
 		b.WriteByte('\n')
 		writeSkipped(&b, r.skipped)
 	}
-	if len(r.months) > 1 {
+	if includeAllMonths && len(r.months) > 1 {
 		b.WriteByte('\n')
 		b.WriteString("All months\n")
 		writeAmountLines(&b, r.allCategories, r.allTotal)

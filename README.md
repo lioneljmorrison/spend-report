@@ -35,9 +35,12 @@ in upper or lower case. One that no rule matches is in `Other`.
   left out.
 - In a month, the category with the largest amount comes first, and equal
   amounts go by name. Any category with a transaction is listed, even at 0.00.
-- When there is more than one month, the text report ends with a section that
-  adds them all up.
-- In a text report of several months, `Skipped rows` comes before `All months`.
+- The command's text report prints `Spending report`, any monthly sections
+  through their `Total` lines, and a final `Skipped rows` section if any rows
+  were skipped, with one `  line N: REASON` line per skipped row. It omits
+  `All months`.
+- The complete text reports in `samples/` also have an `All months` section
+  after `Skipped rows` when there is more than one month.
 - With `-format csv`, skipped rows are listed on standard error.
 - Amounts are exact, with two digits after the point.
 - In text, a category's name fills 20 characters and its amount is aligned to

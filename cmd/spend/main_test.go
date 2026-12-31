@@ -33,6 +33,12 @@ func readSample(t *testing.T, name, file string) string {
 	return string(b)
 }
 
+func readMonthlyTextSample(t *testing.T, name string) string {
+	t.Helper()
+	text, _, _ := strings.Cut(readSample(t, name, "report.txt"), "\nAll months\n")
+	return text
+}
+
 func writeFile(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "input.csv")
@@ -73,7 +79,13 @@ func TestRunSamples(t *testing.T) {
 					wantErr = skippedInSample // the CSV itself has no place for them
 				}
 				args := []string{"-categories", samplePath(name, "categories.csv"), "-format", f.format, samplePath(name, "export.csv")}
-				checkRun(t, args, readSample(t, name, f.file), wantErr)
+				wantOut := ""
+				if f.format == "text" {
+					wantOut = readMonthlyTextSample(t, name)
+				} else {
+					wantOut = readSample(t, name, f.file)
+				}
+				checkRun(t, args, wantOut, wantErr)
 			})
 		}
 	}
@@ -83,9 +95,38 @@ func TestRunDefaultsToText(t *testing.T) {
 	for _, name := range []string{"refunds", "bad-rows"} {
 		t.Run(name, func(t *testing.T) {
 			args := []string{"-categories", samplePath(name, "categories.csv"), samplePath(name, "export.csv")}
-			checkRun(t, args, readSample(t, name, "report.txt"), "")
+			checkRun(t, args, readMonthlyTextSample(t, name), "")
 		})
 	}
+}
+
+func TestRunTextEndsWithSkippedRows(t *testing.T) {
+	categories := writeFile(t, "Match,Category\nmint,Tea\nmetro,Travel\n")
+	export := writeFile(t, "Date,Description,Amount\n"+
+		"2027-02-03,Metro,-1.20\n"+
+		"soon,Mint,-4.00\n"+
+		"2027-01-02,Mint,-3.40\n"+
+		"2027-02-04,Metro,unknown\n")
+	const want = `Spending report
+
+2027-01
+  Tea                         3.40
+  Total                       3.40
+
+2027-02
+  Travel                      1.20
+  Total                       1.20
+
+Skipped rows
+  line 3: bad date "soon"
+  line 5: bad amount "unknown"
+`
+	t.Run("default", func(t *testing.T) {
+		checkRun(t, []string{"-categories", categories, export}, want, "")
+	})
+	t.Run("explicit text", func(t *testing.T) {
+		checkRun(t, []string{"-categories", categories, "-format", "text", export}, want, "")
+	})
 }
 
 // Even when no row can be read, the command says so and succeeds.
