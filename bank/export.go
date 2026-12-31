@@ -187,6 +187,10 @@ func (e *exportReader) step() error {
 			e.pending = e.pending[:0]
 			e.out = append(e.out, '"')
 			e.state = inQuotes
+		} else if b == ',' || b == '\r' || b == '\n' {
+			e.out = append(e.out, e.pending...)
+			e.pending = e.pending[:0]
+			e.out = append(e.out, b)
 		} else {
 			e.out = append(e.out, e.pending...)
 			e.pending = e.pending[:0]
