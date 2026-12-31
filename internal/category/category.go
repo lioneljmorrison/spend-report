@@ -13,6 +13,9 @@ import (
 // Other is the category of a transaction that no rule matches.
 const Other = "Other"
 
+// Income is the category of transactions that are not spending.
+const Income = "Income"
+
 // Rule puts the transactions whose description contains Match in Category.
 type Rule struct {
 	Match    string
