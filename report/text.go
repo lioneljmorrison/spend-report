@@ -4,6 +4,7 @@ package report
 import (
 	"fmt"
 	"math/big"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -17,7 +18,8 @@ const (
 )
 
 // Text returns the whole text report for the given months and skipped rows.
-// Either argument may be nil.
+// Either argument may be nil. When there is more than one month, the report
+// ends with an "All months" section that adds up every category and total.
 func Text(months []spending.Month, skipped []bank.SkippedRow) string {
 	var b strings.Builder
 	b.WriteString("Spending report\n")
@@ -36,7 +38,48 @@ func Text(months []spending.Month, skipped []bank.SkippedRow) string {
 			fmt.Fprintf(&b, "  line %d: %s\n", row.Line, row.Reason)
 		}
 	}
+	if len(months) > 1 {
+		writeAllMonths(&b, months)
+	}
 	return b.String()
+}
+
+// writeAllMonths appends the final section that sums each category and total
+// across all months, without changing the amounts of the given months.
+func writeAllMonths(b *strings.Builder, months []spending.Month) {
+	sums := make(map[string]*big.Int)
+	total := new(big.Int)
+	for _, m := range months {
+		for _, c := range m.Categories {
+			sum := sums[c.Name]
+			if sum == nil {
+				sum = new(big.Int)
+				sums[c.Name] = sum
+			}
+			if c.AmountCents != nil {
+				sum.Add(sum, c.AmountCents)
+			}
+		}
+		if m.TotalCents != nil {
+			total.Add(total, m.TotalCents)
+		}
+	}
+	categories := make([]spending.Category, 0, len(sums))
+	for name, sum := range sums {
+		categories = append(categories, spending.Category{Name: name, AmountCents: sum})
+	}
+	sort.Slice(categories, func(i, j int) bool {
+		cmp := categories[i].AmountCents.Cmp(categories[j].AmountCents)
+		if cmp != 0 {
+			return cmp > 0
+		}
+		return categories[i].Name < categories[j].Name
+	})
+	b.WriteString("\nAll months\n")
+	for _, c := range categories {
+		writeLine(b, c.Name, c.AmountCents)
+	}
+	writeLine(b, "Total", total)
 }
 
 func writeLine(b *strings.Builder, name string, cents *big.Int) {

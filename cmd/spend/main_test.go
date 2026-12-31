@@ -29,8 +29,7 @@ func TestSpendPrintsReportOfSamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The section that adds up all months is not printed yet.
-			want, _, _ := strings.Cut(string(data), "\nAll months\n")
+			want := string(data)
 			rules, export := filepath.Join(dir, "categories.csv"), filepath.Join(dir, "export.csv")
 			checkReport(t, spend, want, "-categories", rules, export)
 			checkReport(t, spend, want, "-categories", rules, "-format", "text", export)
