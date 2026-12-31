@@ -1,0 +1,11 @@
+Spending report
+
+2026-04
+  Groceries                  12.00
+  Eating out                  3.25
+  Total                      15.25
+
+Skipped rows
+  line 3: bad date "2026-04-31"
+  line 5: bad amount "1,204.50"
+  line 6: expected 3 columns, found 2

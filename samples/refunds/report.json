@@ -1,0 +1,47 @@
+{
+  "months": [
+    {
+      "month": "2026-01",
+      "categories": [
+        {
+          "category": "Groceries",
+          "amount": "18.75"
+        },
+        {
+          "category": "Home",
+          "amount": "18.75"
+        }
+      ],
+      "total": "37.50"
+    },
+    {
+      "month": "2026-02",
+      "categories": [
+        {
+          "category": "Home",
+          "amount": "60.00"
+        },
+        {
+          "category": "Groceries",
+          "amount": "42.10"
+        }
+      ],
+      "total": "102.10"
+    },
+    {
+      "month": "2026-03",
+      "categories": [
+        {
+          "category": "Groceries",
+          "amount": "9.99"
+        },
+        {
+          "category": "Home",
+          "amount": "-60.00"
+        }
+      ],
+      "total": "-50.01"
+    }
+  ],
+  "skipped": []
+}

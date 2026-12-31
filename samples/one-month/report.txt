@@ -1,0 +1,8 @@
+Spending report
+
+2026-01
+  Groceries                  85.25
+  Travel                     20.00
+  Other                      15.50
+  Eating out                  4.50
+  Total                     125.25

@@ -1,0 +1,21 @@
+Spending report
+
+2026-01
+  Groceries                  18.75
+  Home                       18.75
+  Total                      37.50
+
+2026-02
+  Home                       60.00
+  Groceries                  42.10
+  Total                     102.10
+
+2026-03
+  Groceries                   9.99
+  Home                      -60.00
+  Total                     -50.01
+
+All months
+  Groceries                  70.84
+  Home                       18.75
+  Total                      89.59

@@ -1,0 +1,32 @@
+{
+  "months": [
+    {
+      "month": "2026-04",
+      "categories": [
+        {
+          "category": "Groceries",
+          "amount": "12.00"
+        },
+        {
+          "category": "Eating out",
+          "amount": "3.25"
+        }
+      ],
+      "total": "15.25"
+    }
+  ],
+  "skipped": [
+    {
+      "line": 3,
+      "reason": "bad date \"2026-04-31\""
+    },
+    {
+      "line": 5,
+      "reason": "bad amount \"1,204.50\""
+    },
+    {
+      "line": 6,
+      "reason": "expected 3 columns, found 2"
+    }
+  ]
+}

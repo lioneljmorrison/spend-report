@@ -1,0 +1,27 @@
+{
+  "months": [
+    {
+      "month": "2026-01",
+      "categories": [
+        {
+          "category": "Groceries",
+          "amount": "85.25"
+        },
+        {
+          "category": "Travel",
+          "amount": "20.00"
+        },
+        {
+          "category": "Other",
+          "amount": "15.50"
+        },
+        {
+          "category": "Eating out",
+          "amount": "4.50"
+        }
+      ],
+      "total": "125.25"
+    }
+  ],
+  "skipped": []
+}
