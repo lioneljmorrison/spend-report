@@ -29,7 +29,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "spend: -categories is required")
 		return 2
 	}
-	if *format != "text" {
+	switch *format {
+	case "text", "csv", "json":
+	default:
 		fmt.Fprintf(stderr, "spend: unsupported format %q\n", *format)
 		return 2
 	}
@@ -66,7 +68,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	categories.Assign(rules, tx)
-	if err := report.WriteText(stdout, report.ByMonth(tx), skipped); err != nil {
+	months := report.ByMonth(tx)
+	switch *format {
+	case "csv":
+		err = report.WriteCSV(stdout, months)
+	case "json":
+		err = report.WriteJSON(stdout, months, skipped)
+	default:
+		err = report.WriteText(stdout, months, skipped)
+	}
+	if err != nil {
 		fmt.Fprintf(stderr, "spend: %v\n", err)
 		return 1
 	}
