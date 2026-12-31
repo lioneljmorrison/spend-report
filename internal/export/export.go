@@ -15,6 +15,7 @@ type Transaction struct {
 	Date        time.Time // midnight UTC on the day in the file
 	Description string    // without the spaces around it
 	Amount      int64     // in hundredths: -4.5 in the file is -450; negative is money spent
+	Category    string    // assigned from the categories rules, or Other
 }
 
 // Read returns every transaction in the export, in file order.
