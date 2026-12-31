@@ -2,6 +2,8 @@
 package bankexport
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -20,6 +22,8 @@ type Transaction struct {
 
 var header = []string{"Date", "Description", "Amount"}
 
+const byteOrderMark = "\xef\xbb\xbf"
+
 // Skipped is a row left out of the export, with its 1-based starting line and
 // the reason it was skipped.
 type Skipped struct {
@@ -28,12 +32,13 @@ type Skipped struct {
 }
 
 // Read returns the valid transactions in the bank export CSV in file order, the
-// skipped rows in file order, and an error. Rows with the wrong number of
-// columns, a bad date, or a bad amount are left out and reported as skipped rows
-// with their 1-based starting line and a reason. It returns an error if the
-// header is invalid or the CSV cannot be read.
+// skipped rows in file order, and an error. A leading UTF-8 byte-order mark is
+// ignored. Rows with the wrong number of columns, a bad date, or a bad amount
+// are left out and reported as skipped rows with their 1-based starting line
+// and a reason. It returns an error if the header is invalid or the CSV cannot
+// be read.
 func Read(r io.Reader) ([]Transaction, []Skipped, error) {
-	cr := csv.NewReader(r)
+	cr := csv.NewReader(stripByteOrderMark(r))
 	cr.FieldsPerRecord = -1 // Validate field counts here, treating blank lines as no row.
 
 	fields, err := cr.Read()
@@ -73,6 +78,43 @@ func Read(r io.Reader) ([]Transaction, []Skipped, error) {
 		}
 		transactions = append(transactions, tx)
 	}
+}
+
+// stripByteOrderMark returns a reader like r with one leading UTF-8 byte-order
+// mark removed, if present. It peeks at the first three bytes on a bufio.Reader
+// so readers that return fewer bytes than asked for still work, and discards
+// them only when they are exactly the mark. Any read error is kept after the
+// bytes already read, so it is still reported by Read.
+func stripByteOrderMark(r io.Reader) io.Reader {
+	br := bufio.NewReader(r)
+	prefix, err := br.Peek(len(byteOrderMark))
+	if bytes.Equal(prefix, []byte(byteOrderMark)) {
+		_, _ = br.Discard(len(byteOrderMark))
+	}
+	if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+		// Peek consumed r's error to report the short prefix. Keep it with
+		// those bytes so callers see the same error, not EOF or a bad header.
+		return &prefixWithError{data: append([]byte(nil), prefix...), err: err}
+	}
+	return br
+}
+
+// prefixWithError returns data before err, allowing both from one Read so a
+// short, failed read is not mistaken for a complete line.
+type prefixWithError struct {
+	data []byte
+	err  error
+}
+
+func (r *prefixWithError) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	if len(r.data) > 0 {
+		return n, nil
+	}
+	err := r.err
+	r.err = nil
+	return n, err
 }
 
 func isHeader(fields []string) bool {
