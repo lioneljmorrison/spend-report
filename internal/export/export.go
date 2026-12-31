@@ -2,7 +2,9 @@
 package export
 
 import (
+	"bytes"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -18,68 +20,103 @@ type Transaction struct {
 	Category    string    // assigned from the categories rules, or Other
 }
 
-// Read returns every transaction in the export, in file order.
-// It returns a non-nil error when a row or the reader cannot be read.
-func Read(r io.Reader) ([]Transaction, error) {
-	csvr := csv.NewReader(r)
+// Skipped describes one data row that could not be read as a transaction.
+type Skipped struct {
+	Line   int    // 1-based physical line where the record starts
+	Reason string // why the row was skipped
+}
+
+// Read returns every usable transaction and every skipped data row, both in
+// file order. Skipped rows are reported with their physical start line (counting
+// blank and multiline field lines) and the reason they were skipped. It returns
+// a non-nil error when the input or header cannot be read, or when broken
+// quoting in a data row runs past its start line.
+func Read(r io.Reader) ([]Transaction, []Skipped, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, nil, fmt.Errorf("export: reading input: %w", err)
+	}
+
+	csvr := csv.NewReader(bytes.NewReader(data))
 	csvr.TrimLeadingSpace = true // spaces before a quoted value too
 	csvr.FieldsPerRecord = 3
 
 	if _, err := csvr.Read(); err != nil { // the first row is the header, not a transaction
-		return nil, fmt.Errorf("export: reading header: %w", err)
+		return nil, nil, fmt.Errorf("export: reading header: %w", err)
 	}
 
-	var tx []Transaction
+	var (
+		tx      []Transaction
+		skipped []Skipped
+	)
 	for {
 		rec, err := csvr.Read()
 		if err == io.EOF {
-			return tx, nil
+			return tx, skipped, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("export: reading row %d: %w", len(tx)+2, err)
+			var perr *csv.ParseError
+			if !errors.As(err, &perr) {
+				return nil, nil, fmt.Errorf("export: reading row: %w", err)
+			}
+			if errors.Is(perr.Err, csv.ErrFieldCount) {
+				skipped = append(skipped, Skipped{
+					Line:   perr.StartLine,
+					Reason: fmt.Sprintf("expected 3 columns, found %d", len(rec)),
+				})
+				continue
+			}
+			if perr.Line != perr.StartLine {
+				return nil, nil, fmt.Errorf("export: reading row: %w", err)
+			}
+			skipped = append(skipped, Skipped{Line: perr.StartLine, Reason: perr.Error()})
+			continue
 		}
-		tr, err := parseRow(rec)
-		if err != nil {
-			return nil, err
+		tr, reason := parseRow(rec)
+		if reason != "" {
+			startLine, _ := csvr.FieldPos(0)
+			skipped = append(skipped, Skipped{Line: startLine, Reason: reason})
+			continue
 		}
 		tx = append(tx, tr)
 	}
 }
 
-func parseRow(rec []string) (Transaction, error) {
-	date, err := parseDate(strings.TrimSpace(rec[0]))
-	if err != nil {
-		return Transaction{}, err
+// parseRow returns a transaction, or the reason the row cannot be used.
+func parseRow(rec []string) (Transaction, string) {
+	date, reason := parseDate(strings.TrimSpace(rec[0]))
+	if reason != "" {
+		return Transaction{}, reason
 	}
-	amount, err := parseAmount(strings.TrimSpace(rec[2]))
-	if err != nil {
-		return Transaction{}, err
+	amount, reason := parseAmount(strings.TrimSpace(rec[2]))
+	if reason != "" {
+		return Transaction{}, reason
 	}
 	return Transaction{
 		Date:        date,
 		Description: strings.TrimSpace(rec[1]),
 		Amount:      amount,
-	}, nil
+	}, ""
 }
 
 // parseDate reads a strict YYYY-MM-DD date at midnight UTC.
-func parseDate(s string) (time.Time, error) {
+func parseDate(s string) (time.Time, string) {
 	if len(s) != 10 || s[4] != '-' || s[7] != '-' || !isDigits(s[:4]) || !isDigits(s[5:7]) || !isDigits(s[8:10]) {
-		return time.Time{}, fmt.Errorf("export: bad date %q", s)
+		return time.Time{}, fmt.Sprintf("bad date %q", s)
 	}
 	year, _ := strconv.Atoi(s[:4])
 	month, _ := strconv.Atoi(s[5:7])
 	day, _ := strconv.Atoi(s[8:10])
 	date := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
 	if date.Year() != year || int(date.Month()) != month || date.Day() != day {
-		return time.Time{}, fmt.Errorf("export: bad date %q", s)
+		return time.Time{}, fmt.Sprintf("bad date %q", s)
 	}
-	return date, nil
+	return date, ""
 }
 
 // parseAmount reads an amount as whole hundredths with integers only:
 // an optional minus sign, digits, and optionally a point with one or two digits.
-func parseAmount(s string) (int64, error) {
+func parseAmount(s string) (int64, string) {
 	orig := s
 	negative := false
 	if strings.HasPrefix(s, "-") {
@@ -88,10 +125,10 @@ func parseAmount(s string) (int64, error) {
 	}
 	whole, frac, hasFrac := strings.Cut(s, ".")
 	if whole == "" || !isDigits(whole) {
-		return 0, fmt.Errorf("export: bad amount %q", orig)
+		return 0, fmt.Sprintf("bad amount %q", orig)
 	}
 	if hasFrac && (len(frac) < 1 || len(frac) > 2 || !isDigits(frac)) {
-		return 0, fmt.Errorf("export: bad amount %q", orig)
+		return 0, fmt.Sprintf("bad amount %q", orig)
 	}
 
 	// Combine the sign, whole digits and two fraction digits into one signed
@@ -112,9 +149,9 @@ func parseAmount(s string) (int64, error) {
 	}
 	amount, err := strconv.ParseInt(b.String(), 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("export: bad amount %q: %w", orig, err)
+		return 0, fmt.Sprintf("bad amount %q", orig)
 	}
-	return amount, nil
+	return amount, ""
 }
 
 func isDigits(s string) bool {

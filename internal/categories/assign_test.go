@@ -54,7 +54,7 @@ func TestAssignSamples(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ReadRules: %v", err)
 			}
-			tx, err := export.Read(openSample(t, tt.sample, "export.csv"))
+			tx, _, err := export.Read(openSample(t, tt.sample, "export.csv"))
 			if err != nil {
 				t.Fatalf("Read: %v", err)
 			}
@@ -113,7 +113,7 @@ func TestAssignReplacesOldCategory(t *testing.T) {
 	want := []string{"Eating out", "Other"}
 	for i, got := range tx {
 		if got.Category != want[i] {
-			t.Errorf("transaction %d (%q): category = %q, want %q", i, got.Description, got.Category, want[i])
+			t.Errorf("transaction %d: category = %q, want %q", i, got.Category, want[i])
 		}
 	}
 }
