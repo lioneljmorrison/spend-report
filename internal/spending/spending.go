@@ -43,12 +43,18 @@ type monthSpending struct {
 	hasAmount  bool
 }
 
-// ByMonth returns the spending of each calendar month with any non-zero
-// transaction, oldest first. Amounts in the result are positive for money spent
-// and are exact integer cents of any size.
+// ByMonth returns the spending of each calendar month, oldest first.
+// Transactions in the category "Income" are left out. Any other transaction
+// counts as spending, or as a refund that lowers its category in the month it
+// arrives. Months with no spending or refund are left out, while a category
+// with a transaction is listed even when its amount is zero. Amounts in the
+// result are positive for money spent and are exact integer cents of any size.
 func ByMonth(transactions []Transaction) []Month {
 	byMonth := make(map[monthKey]*monthSpending)
 	for _, tx := range transactions {
+		if tx.Category == "Income" {
+			continue
+		}
 		year, month, _ := tx.Date.Date()
 		key := monthKey{year: year, month: int(month)}
 		data := byMonth[key]
