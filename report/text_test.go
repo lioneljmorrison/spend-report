@@ -25,6 +25,11 @@ func TestTextPrintsMonths(t *testing.T) {
 	marchText := "\n2028-03\n" +
 		"  Home                      -60.00\n" +
 		"  Total                     -60.00\n"
+	allMonthsText := "\nAll months\n" +
+		"  Groceries                  85.25\n" +
+		"  Eating out                  4.50\n" +
+		"  Home                      -60.00\n" +
+		"  Total                      29.75\n"
 
 	tests := []struct {
 		name   string
@@ -33,7 +38,7 @@ func TestTextPrintsMonths(t *testing.T) {
 	}{
 		{"no months", nil, "Spending report\n"},
 		{"one month", []spending.Month{january}, "Spending report\n" + januaryText},
-		{"several months", []spending.Month{january, march}, "Spending report\n" + januaryText + marchText},
+		{"several months", []spending.Month{january, march}, "Spending report\n" + januaryText + marchText + allMonthsText},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
