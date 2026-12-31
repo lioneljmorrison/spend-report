@@ -8,17 +8,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"math/big"
 	"slices"
 	"strings"
 
 	"github.com/lioneljmorrison/spend-report/internal/category"
 	"github.com/lioneljmorrison/spend-report/internal/export"
+	"github.com/lioneljmorrison/spend-report/internal/spending"
 )
-
-// income is the category of transactions left out of spending.
-const income = "Income"
 
 // Report holds the spending of a bank export and the rows that were skipped.
 // Its fields are private; callers use the Write methods.
@@ -54,46 +51,30 @@ func Build(exportCSV, categoriesCSV io.Reader) (*Report, error) {
 		return nil, fmt.Errorf("categories: %w", err)
 	}
 
-	byMonth := make(map[string]map[string]*big.Int)
-	for _, tx := range txs {
-		name := rules.Category(tx.Description)
-		if name == income {
-			continue
-		}
-		key := tx.Date.Format("2006-01")
-		cats := byMonth[key]
-		if cats == nil {
-			cats = make(map[string]*big.Int)
-			byMonth[key] = cats
-		}
-		amount := cats[name]
-		if amount == nil {
-			amount = new(big.Int)
-			cats[name] = amount
-		}
-		// Spending is positive in the report, so a negative export amount
-		// adds to it and a positive one (a refund) takes away from it.
-		// big.Int keeps both the opposite of MinInt64 and unbounded sums exact.
-		amount.Sub(amount, big.NewInt(tx.Amount))
-	}
-
-	keys := slices.Sorted(maps.Keys(byMonth))
+	// spending.ByMonth leaves out months whose non-income transactions are all
+	// 0.00, and keeps 0.00 categories in the months it does include.
+	byMonth := spending.ByMonth(txs, rules)
 	rep := &Report{
-		skipped:  skipped,
-		allTotal: new(big.Int),
+		months:  make([]month, 0, len(byMonth)),
+		skipped: skipped,
 	}
 	overall := make(map[string]*big.Int)
-	for _, key := range keys {
-		entries, total := sortedEntries(byMonth[key])
-		rep.months = append(rep.months, month{name: key, categories: entries, total: total})
-		for _, e := range entries {
-			sum := overall[e.category]
+	for _, sm := range byMonth {
+		entries := make([]entry, 0, len(sm.Categories))
+		for _, c := range sm.Categories {
+			entries = append(entries, entry{category: c.Name, amount: new(big.Int).Set(c.Amount)})
+			sum := overall[c.Name]
 			if sum == nil {
 				sum = new(big.Int)
-				overall[e.category] = sum
+				overall[c.Name] = sum
 			}
-			sum.Add(sum, e.amount)
+			sum.Add(sum, c.Amount)
 		}
+		rep.months = append(rep.months, month{
+			name:       sm.Month,
+			categories: entries,
+			total:      new(big.Int).Set(sm.Total),
+		})
 	}
 	rep.allCategories, rep.allTotal = sortedEntries(overall)
 	return rep, nil
