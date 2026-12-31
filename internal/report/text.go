@@ -1,4 +1,4 @@
-// Package report formats a spending report as text.
+// Package report formats a spending report as text, CSV, or JSON.
 package report
 
 import (
@@ -92,12 +92,12 @@ func centsOrZero(cents *big.Int) *big.Int {
 func writeAmountLine(b *strings.Builder, name string, cents *big.Int) {
 	b.WriteString("  ")
 	b.WriteString(padRight(name, nameWidth))
-	b.WriteString(formatAmount(cents))
+	b.WriteString(padLeft(formatAmount(cents), amountWidth))
 	b.WriteString("\n")
 }
 
 // formatAmount returns the exact amount from integer cents with two decimal
-// places, padded on the left to amountWidth characters.
+// places and no padding.
 func formatAmount(cents *big.Int) string {
 	if cents == nil {
 		cents = new(big.Int)
@@ -110,8 +110,7 @@ func formatAmount(cents *big.Int) string {
 	if len(digits) < 3 {
 		digits = strings.Repeat("0", 3-len(digits)) + digits
 	}
-	amount := sign + digits[:len(digits)-2] + "." + digits[len(digits)-2:]
-	return padLeft(amount, amountWidth)
+	return sign + digits[:len(digits)-2] + "." + digits[len(digits)-2:]
 }
 
 func padRight(s string, width int) string {

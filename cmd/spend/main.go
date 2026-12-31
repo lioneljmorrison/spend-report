@@ -31,14 +31,16 @@ func spend(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("spend", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	categoriesPath := fs.String("categories", "", "CSV file of category rules")
-	format := fs.String("format", "text", "report format")
+	format := fs.String("format", "text", "report format: text, csv or json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *categoriesPath == "" {
 		return errors.New("missing -categories")
 	}
-	if *format != "text" {
+	switch *format {
+	case "text", "csv", "json":
+	default:
 		return fmt.Errorf("unsupported format %q", *format)
 	}
 	if fs.NArg() != 1 {
@@ -73,7 +75,25 @@ func spend(args []string, stdout, stderr io.Writer) error {
 			AmountCents: tx.AmountCents,
 		})
 	}
-	if _, err := io.WriteString(stdout, report.Text(spending.ByMonth(categorised), skipped)); err != nil {
+	months := spending.ByMonth(categorised)
+	var out string
+	switch *format {
+	case "csv":
+		var err error
+		out, err = report.CSV(months)
+		if err != nil {
+			return fmt.Errorf("build report: %w", err)
+		}
+	case "json":
+		var err error
+		out, err = report.JSON(months, skipped)
+		if err != nil {
+			return fmt.Errorf("build report: %w", err)
+		}
+	default:
+		out = report.Text(months, skipped)
+	}
+	if _, err := io.WriteString(stdout, out); err != nil {
 		return fmt.Errorf("write report: %w", err)
 	}
 	return nil
