@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/lioneljmorrison/spend-report/internal/csvrow"
 )
@@ -69,12 +70,34 @@ func Read(r io.Reader) (Rules, error) {
 	return rules, nil
 }
 
+// foldRune maps r to the smallest rune in its Unicode simple case-folding
+// cycle, giving every case-equivalent letter one common representative.
+func foldRune(r rune) rune {
+	rep := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		if f < rep {
+			rep = f
+		}
+	}
+	return rep
+}
+
+// fold maps a string to its case-folded representative rune by rune.
+func fold(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		b.WriteRune(foldRune(r))
+	}
+	return b.String()
+}
+
 // Category returns the category of a transaction with this description.
 // It works on nil Rules, which match nothing.
 func (rs Rules) Category(description string) string {
-	lower := strings.ToLower(description)
+	folded := fold(description)
 	for _, rule := range rs {
-		if strings.Contains(lower, strings.ToLower(rule.Match)) {
+		if strings.Contains(folded, fold(rule.Match)) {
 			return rule.Category
 		}
 	}

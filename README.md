@@ -37,6 +37,8 @@ in upper or lower case. One that no rule matches is in `Other`.
   amounts go by name. Any category with a transaction is listed, even at 0.00.
 - When there is more than one month, the text report ends with a section that
   adds them all up.
+- In a text report of several months, `Skipped rows` comes before `All months`.
+- With `-format csv`, skipped rows are listed on standard error.
 - Amounts are exact, with two digits after the point.
 - In text, a category's name fills 20 characters and its amount is aligned to
   the right in 12.
