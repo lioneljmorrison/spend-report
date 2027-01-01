@@ -4,6 +4,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/lioneljmorrison/spend-report/category"
@@ -14,9 +15,9 @@ import (
 
 func main() {
 	categoriesPath := flag.String("categories", "", "path to the category rules CSV")
-	format := flag.String("format", "text", "report format (text)")
+	format := flag.String("format", "text", "report format (text, csv or json)")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: spend -categories categories.csv [-format text] export.csv\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: spend -categories categories.csv [-format text|csv|json] export.csv\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -31,7 +32,23 @@ func run(categoriesPath, format string, args []string) error {
 	if categoriesPath == "" {
 		return fmt.Errorf("missing -categories")
 	}
-	if format != "text" {
+
+	var write func(io.Writer, []spending.Month, []export.Skipped) error
+	switch format {
+	case "text":
+		write = func(w io.Writer, months []spending.Month, skipped []export.Skipped) error {
+			if err := report.Text(w, months, skipped); err != nil {
+				return err
+			}
+			return report.Totals(w, months)
+		}
+	case "csv":
+		write = func(w io.Writer, months []spending.Month, _ []export.Skipped) error {
+			return report.CSV(w, months)
+		}
+	case "json":
+		write = report.JSON
+	default:
 		return fmt.Errorf("unsupported format %q", format)
 	}
 	if len(args) != 1 {
@@ -66,8 +83,5 @@ func run(categoriesPath, format string, args []string) error {
 		})
 	}
 	months := spending.ByMonth(entries)
-	if err := report.Text(os.Stdout, months, skipped); err != nil {
-		return err
-	}
-	return report.Totals(os.Stdout, months)
+	return write(os.Stdout, months, skipped)
 }
