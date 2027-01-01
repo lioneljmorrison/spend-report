@@ -38,3 +38,5 @@ in upper or lower case. One that no rule matches is in `Other`.
 - Amounts are exact, with two digits after the point.
 - In text, a category's name fills 20 characters and its amount is aligned to
   the right in 12.
+- A JSON report is refused when a category in it has a name that is not valid
+  UTF-8. Text and CSV reports write the name's bytes as they are.
