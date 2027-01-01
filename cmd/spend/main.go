@@ -2,6 +2,9 @@
 package main
 
 import (
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -18,8 +21,8 @@ func main() {
 	}
 }
 
-// run parses the command-line arguments and writes the text spending report
-// to stdout. args are the arguments without the program name.
+// run parses the command-line arguments and writes the spending report in the
+// chosen format to stdout. args are the arguments without the program name.
 func run(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("spend", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -31,7 +34,9 @@ func run(args []string, stdout io.Writer) error {
 	if *categoriesPath == "" {
 		return fmt.Errorf("spend: -categories is required")
 	}
-	if *format != "text" {
+	switch *format {
+	case "text", "csv", "json":
+	default:
 		return fmt.Errorf("spend: unsupported format %q", *format)
 	}
 	if flags.NArg() != 1 {
@@ -60,7 +65,21 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 
-	report := formatTextReport(months, skipped)
+	var report string
+	switch *format {
+	case "text":
+		report = formatTextReport(months, skipped)
+	case "csv":
+		report, err = formatCSVReport(months)
+		if err != nil {
+			return err
+		}
+	case "json":
+		report, err = formatJSONReport(months, skipped)
+		if err != nil {
+			return err
+		}
+	}
 	n, err := io.WriteString(stdout, report)
 	if err != nil {
 		return err
@@ -122,6 +141,87 @@ func formatTextReport(months []export.MonthSpending, skipped []export.Skipped) s
 
 func writeTextLine(b *strings.Builder, name, amount string) {
 	fmt.Fprintf(b, "  %-20s%12s\n", name, amount)
+}
+
+// formatCSVReport writes the header and one row for each category of each
+// month, in the order ByMonth gives, using encoding/csv to quote names.
+func formatCSVReport(months []export.MonthSpending) (string, error) {
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	if err := w.Write([]string{"month", "category", "amount"}); err != nil {
+		return "", err
+	}
+	for _, month := range months {
+		for _, c := range month.Categories {
+			if err := w.Write([]string{month.Month, c.Category, formatCents(c.Amount)}); err != nil {
+				return "", err
+			}
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+type jsonReport struct {
+	Months  []jsonMonth   `json:"months"`
+	Skipped []jsonSkipped `json:"skipped"`
+}
+
+type jsonMonth struct {
+	Month      string         `json:"month"`
+	Categories []jsonCategory `json:"categories"`
+	Total      string         `json:"total"`
+}
+
+type jsonCategory struct {
+	Category string `json:"category"`
+	Amount   string `json:"amount"`
+}
+
+type jsonSkipped struct {
+	Line   int    `json:"line"`
+	Reason string `json:"reason"`
+}
+
+// formatJSONReport writes the months and skipped rows with two-space indent
+// and a trailing newline. Empty lists are always [] rather than null.
+func formatJSONReport(months []export.MonthSpending, skipped []export.Skipped) (string, error) {
+	report := jsonReport{
+		Months:  make([]jsonMonth, 0, len(months)),
+		Skipped: make([]jsonSkipped, 0, len(skipped)),
+	}
+	for _, month := range months {
+		jm := jsonMonth{
+			Month:      month.Month,
+			Categories: make([]jsonCategory, 0, len(month.Categories)),
+			Total:      formatCents(month.Total),
+		}
+		for _, c := range month.Categories {
+			jm.Categories = append(jm.Categories, jsonCategory{
+				Category: c.Category,
+				Amount:   formatCents(c.Amount),
+			})
+		}
+		report.Months = append(report.Months, jm)
+	}
+	for _, s := range skipped {
+		report.Skipped = append(report.Skipped, jsonSkipped{
+			Line:   s.Line,
+			Reason: s.Reason,
+		})
+	}
+
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(report); err != nil {
+		return "", err
+	}
+	return b.String(), nil
 }
 
 // formatCents formats an exact amount in cents with two digits after the
