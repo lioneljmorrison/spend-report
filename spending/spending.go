@@ -36,15 +36,23 @@ type monthKey struct {
 }
 
 // ByMonth adds up the spending in entries for each month, oldest month first.
-// The entries have amounts of zero or below and categories other than Income.
-// For such entries, it returns one month for each calendar month with a
-// transaction of negative amount. Amounts are exact, using integers only, so
-// negating and adding large export cents never overflows or loses precision.
+// Entries in the category Income are left out, whatever their amount. Every
+// other entry, of any sign, subtracts its amount from its category's total in
+// its month, so money coming in is a refund that lowers that category, possibly
+// to zero or below. A month is listed when it holds at least one non-Income
+// entry with a nonzero amount; a month holding only Income or only zero amounts
+// is left out. Any non-Income category with an entry in a listed month is
+// listed, even at zero. Categories are ordered largest amount first, equal
+// amounts by name. Amounts are exact, using integers only, so negating and
+// adding large export cents never overflows or loses precision.
 func ByMonth(entries []Entry) []Month {
 	amounts := make(map[monthKey]map[string]*big.Int)
 	active := make(map[monthKey]bool)
 
 	for _, e := range entries {
+		if e.Category == "Income" {
+			continue
+		}
 		key := monthKey{year: e.Transaction.Date.Year(), month: e.Transaction.Date.Month()}
 		categories := amounts[key]
 		if categories == nil {
@@ -58,7 +66,7 @@ func ByMonth(entries []Entry) []Month {
 		}
 		// Transaction amounts are signed in cents; spending is their negation.
 		amount.Sub(amount, big.NewInt(e.Transaction.Amount))
-		if e.Transaction.Amount < 0 {
+		if e.Transaction.Amount != 0 {
 			active[key] = true
 		}
 	}
