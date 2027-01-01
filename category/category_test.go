@@ -51,7 +51,7 @@ func TestCategorySamples(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer exportFile.Close()
-			transactions, err := export.Read(exportFile)
+			transactions, _, err := export.Read(exportFile)
 			if err != nil {
 				t.Fatalf("export.Read: %v", err)
 			}
@@ -215,7 +215,7 @@ func TestCategoryInvalidBytesFromExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("category.Read: %v", err)
 	}
-	transactions, err := export.Read(strings.NewReader("Date,Description,Amount\n" +
+	transactions, _, err := export.Read(strings.NewReader("Date,Description,Amount\n" +
 		"2026-01-05,M\xF6ller,-4.50\n" +
 		"2026-01-06,\"Shop M\xFCLLER, Riverside\",-3.00\n" +
 		"2026-01-07,M\xE9ller,-2.00\n"))

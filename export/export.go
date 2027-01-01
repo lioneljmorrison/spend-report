@@ -35,45 +35,78 @@ func (c *readerErrors) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Read reads a bank export and returns its transactions in the order of the file.
-func Read(r io.Reader) ([]Transaction, error) {
+// Skipped is one data row that could not be read as a transaction.
+type Skipped struct {
+	Line   int    // one-based physical line where the record starts
+	Reason string // why the row was skipped
+}
+
+// Read reads a bank export and returns its transactions and skipped rows in the
+// order of the file. A bad date, bad amount, or wrong column count skips only
+// that row; an invalid header or an input failure is fatal.
+func Read(r io.Reader) ([]Transaction, []Skipped, error) {
 	in := &readerErrors{r: r}
 	cr := csv.NewReader(in)
 	cr.TrimLeadingSpace = true
 	cr.FieldsPerRecord = 3
 
-	// The first record is the header, not a transaction.
+	// The first record is the header, not a transaction. Any three names are
+	// accepted, but a wrong field count or broken quoting is fatal.
 	_, err := cr.Read()
 	if in.err != nil {
-		return nil, in.err
+		return nil, nil, in.err
 	}
 	if err == io.EOF {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
+	// From here on, wrong column counts are reported per row rather than
+	// stopping the reader.
+	cr.FieldsPerRecord = -1
+
 	var transactions []Transaction
+	var skipped []Skipped
 	for {
 		record, err := cr.Read()
 		if in.err != nil {
-			return nil, in.err
+			return nil, nil, in.err
 		}
 		if err == io.EOF {
-			return transactions, nil
+			return transactions, skipped, nil
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
-		date, err := time.Parse(dateLayout, strings.TrimSpace(record[0]))
-		if err != nil {
-			return nil, fmt.Errorf("export: invalid date %q: %w", record[0], err)
+		line, _ := cr.FieldPos(0)
+		if len(record) != 3 {
+			skipped = append(skipped, Skipped{
+				Line:   line,
+				Reason: fmt.Sprintf("expected 3 columns, found %d", len(record)),
+			})
+			continue
 		}
-		amount, err := parseCents(record[2])
+
+		dateText := strings.TrimSpace(record[0])
+		date, err := time.Parse(dateLayout, dateText)
 		if err != nil {
-			return nil, fmt.Errorf("export: invalid amount %q: %w", record[2], err)
+			skipped = append(skipped, Skipped{
+				Line:   line,
+				Reason: fmt.Sprintf("bad date %q", dateText),
+			})
+			continue
+		}
+		amountText := strings.TrimSpace(record[2])
+		amount, err := parseCents(amountText)
+		if err != nil {
+			skipped = append(skipped, Skipped{
+				Line:   line,
+				Reason: fmt.Sprintf("bad amount %q", amountText),
+			})
+			continue
 		}
 		transactions = append(transactions, Transaction{
 			Date:        date,
