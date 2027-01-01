@@ -141,7 +141,7 @@ type spacedQuoteReader struct {
 
 	buf     []byte // unprocessed input
 	eof     bool
-	readErr error // non-EOF error from src
+	readErr error // non-EOF error from src, awaiting one delivery
 
 	out     []byte // normalized bytes ready for the caller
 	pending []byte // whitespace outside quotes awaiting a following delimiter
@@ -176,13 +176,21 @@ func (s *spacedQuoteReader) Read(p []byte) (int, error) {
 			continue
 		}
 		if s.readErr != nil {
-			return 0, s.readErr
+			// Hand the source error to the caller once, then stop reading src
+			// and report EOF on every later call. Repeating a read error such
+			// as bufio.ErrBufferFull would make callers retry forever.
+			err := s.readErr
+			s.readErr = nil
+			s.eof = true
+			return 0, err
 		}
 		return 0, io.EOF
 	}
 }
 
-// fill pulls more input from src, keeping any read error for later delivery.
+// fill pulls more input from src, saving any non-EOF read error for one later
+// delivery and never reading src again after an error.
+//
 // A (0, nil) read is no progress, not EOF: it is retried until the source
 // makes progress, returns an error, or repeatedly stalls.
 func (s *spacedQuoteReader) fill() {
