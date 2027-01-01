@@ -25,16 +25,12 @@ func textLine(name, amount string) string {
 	return fmt.Sprintf("  %-20s%12s\n", name, amount)
 }
 
-// textReport is a sample's report.txt without the section that adds up all
-// months, which is not part of this story.
+// textReport is a sample's report.txt.
 func textReport(t *testing.T, sample string) string {
 	t.Helper()
 	want, err := os.ReadFile(samplePath(sample, "report.txt"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if i := bytes.Index(want, []byte("\nAll months\n")); i >= 0 {
-		want = want[:i]
 	}
 	return string(want)
 }
@@ -109,6 +105,64 @@ func TestRunPrintsTextReport(t *testing.T) {
 				textLine("Eating out", "0.00") +
 				textLine("Home", "-0.50") +
 				textLine("Total", "-0.50"),
+		},
+		{
+			"all months after the skipped rows",
+			"Match,Category\nshop,Home\ncafe,Eating out\n",
+			exportHeader +
+				"2026-01-01,shop,-10.00\n" +
+				"2026-01-32,shop,-5.00\n" +
+				"2026-02-01,cafe,-4.00\n" +
+				"2026-02-02,shop,-1.50\n",
+			"Spending report\n\n2026-01\n" +
+				textLine("Home", "10.00") +
+				textLine("Total", "10.00") +
+				"\n2026-02\n" +
+				textLine("Eating out", "4.00") +
+				textLine("Home", "1.50") +
+				textLine("Total", "5.50") +
+				"\nSkipped rows\n  line 3: bad date \"2026-01-32\"\n" +
+				"\nAll months\n" +
+				textLine("Home", "11.50") +
+				textLine("Eating out", "4.00") +
+				textLine("Total", "15.50"),
+		},
+		{
+			"all months with refunds and a month of only income",
+			"Match,Category\ngrocer,Groceries\nshop,Home\nbooks,Books\nbus,Travel\nvet,Pets\npay,Income\n",
+			exportHeader +
+				"2026-01-03,grocer,-5.00\n" +
+				"2026-01-04,shop,-4.00\n" +
+				"2026-01-05,books,-3.00\n" +
+				"2026-02-01,pay,500.00\n" +
+				"2026-03-01,bus,-8.00\n" +
+				"2026-03-02,shop,-4.00\n" +
+				"2026-03-03,books,3.00\n" +
+				"2026-03-04,vet,2.00\n",
+			"Spending report\n\n2026-01\n" +
+				textLine("Groceries", "5.00") +
+				textLine("Home", "4.00") +
+				textLine("Books", "3.00") +
+				textLine("Total", "12.00") +
+				"\n2026-03\n" +
+				textLine("Travel", "8.00") +
+				textLine("Home", "4.00") +
+				textLine("Pets", "-2.00") +
+				textLine("Books", "-3.00") +
+				textLine("Total", "7.00") +
+				"\nAll months\n" +
+				textLine("Home", "8.00") +
+				textLine("Travel", "8.00") +
+				textLine("Groceries", "5.00") +
+				textLine("Books", "0.00") +
+				textLine("Pets", "-2.00") +
+				textLine("Total", "19.00"),
+		},
+		{
+			"no month, only a skipped row",
+			"Match,Category\nshop,Home\n",
+			exportHeader + "2026-01-32,shop,-5.00\n",
+			"Spending report\n\nSkipped rows\n  line 2: bad date \"2026-01-32\"\n",
 		},
 	}
 	for _, tt := range tests {
