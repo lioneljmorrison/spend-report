@@ -5,8 +5,8 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
-	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/lioneljmorrison/spend-report/export"
 )
@@ -15,9 +15,9 @@ import (
 const Other = "Other"
 
 // rule is one match/category pair from the rules file, with its match folded
-// to the smallest rune in each unicode.SimpleFold cycle.
+// into the units returned by foldCase.
 type rule struct {
-	match    string
+	match    []rune
 	category string
 }
 
@@ -41,18 +41,57 @@ func (c *readerErrors) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// foldCase maps each rune of s to the smallest rune in its unicode.SimpleFold
-// cycle, so letters that differ only by case compare equal.
-func foldCase(s string) string {
-	return strings.Map(func(r rune) rune {
+// invalidUnit is the folded unit of the invalid UTF-8 byte b, which has no
+// case and is equal only to the same invalid byte. Every valid folded rune is
+// non-negative, so these units cannot match a character or another byte.
+func invalidUnit(b byte) rune {
+	return -1 - rune(b)
+}
+
+// foldCase turns s into units for case-insensitive comparison: each valid
+// rune becomes the smallest rune in its unicode.SimpleFold cycle, and each
+// invalid UTF-8 byte becomes its own negative unit. A real U+FFFD has decoded
+// width 3 and folds as a rune, whereas an invalid byte has decoded width 1.
+func foldCase(s string) []rune {
+	var units []rune
+	for i := 0; i < len(s); {
+		r, width := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && width == 1 {
+			units = append(units, invalidUnit(s[i]))
+			i++
+			continue
+		}
 		smallest := r
 		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
 			if f < smallest {
 				smallest = f
 			}
 		}
-		return smallest
-	}, s)
+		units = append(units, smallest)
+		i += width
+	}
+	return units
+}
+
+// containsUnits reports whether needle appears as a contiguous run of units
+// in haystack, comparing whole units rather than their encoded bytes.
+func containsUnits(haystack, needle []rune) bool {
+	if len(needle) > len(haystack) {
+		return false
+	}
+	for i := 0; i <= len(haystack)-len(needle); i++ {
+		found := true
+		for j, unit := range needle {
+			if haystack[i+j] != unit {
+				found = false
+				break
+			}
+		}
+		if found {
+			return true
+		}
+	}
+	return false
 }
 
 // Read reads a category rules file.
@@ -93,11 +132,15 @@ func Read(r io.Reader) (Rules, error) {
 	}
 }
 
-// Category returns the category of t.
+// Category returns the category of t: the category of the first rule whose
+// match appears anywhere in t.Description, ignoring case. An invalid UTF-8
+// byte has no case and matches only the same invalid byte; it never matches a
+// different invalid byte, a real U+FFFD, or a byte inside a valid character.
+// If no rule matches, Category returns Other.
 func (r Rules) Category(t export.Transaction) string {
 	description := foldCase(t.Description)
 	for _, rule := range r.rules {
-		if strings.Contains(description, rule.match) {
+		if containsUnits(description, rule.match) {
 			return rule.category
 		}
 	}
