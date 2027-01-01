@@ -91,12 +91,7 @@ func ByMonth(entries []Entry) []Month {
 			list = append(list, CategoryAmount{Category: name, Amount: amount})
 			total.Add(total, amount)
 		}
-		sort.Slice(list, func(i, j int) bool {
-			if cmp := list[i].Amount.Cmp(list[j].Amount); cmp != 0 {
-				return cmp > 0
-			}
-			return list[i].Category < list[j].Category
-		})
+		sortCategories(list)
 		months = append(months, Month{
 			Year:       key.year,
 			Month:      key.month,
@@ -105,4 +100,44 @@ func ByMonth(entries []Entry) []Month {
 		})
 	}
 	return months
+}
+
+// Sum adds up the category amounts of all the given months into one Month,
+// ignoring the months' own totals. Categories are ordered largest amount
+// first, equal amounts by name, and categories at zero are kept. Year and
+// Month are zero. Amounts are exact, using integers only, and the given months
+// are not changed.
+func Sum(months []Month) Month {
+	amounts := make(map[string]*big.Int)
+	for _, m := range months {
+		for _, c := range m.Categories {
+			amount := amounts[c.Category]
+			if amount == nil {
+				amount = new(big.Int)
+				amounts[c.Category] = amount
+			}
+			if c.Amount != nil {
+				amount.Add(amount, c.Amount)
+			}
+		}
+	}
+
+	list := make([]CategoryAmount, 0, len(amounts))
+	total := new(big.Int)
+	for name, amount := range amounts {
+		list = append(list, CategoryAmount{Category: name, Amount: amount})
+		total.Add(total, amount)
+	}
+	sortCategories(list)
+	return Month{Categories: list, Total: total}
+}
+
+// sortCategories orders categories largest amount first, equal amounts by name.
+func sortCategories(list []CategoryAmount) {
+	sort.Slice(list, func(i, j int) bool {
+		if cmp := list[i].Amount.Cmp(list[j].Amount); cmp != 0 {
+			return cmp > 0
+		}
+		return list[i].Category < list[j].Category
+	})
 }
