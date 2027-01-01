@@ -41,9 +41,11 @@ func (k monthKey) compare(other monthKey) int {
 }
 
 // ByMonth groups already-categorised transactions by calendar month and
-// category and reports cents spent. Months run oldest first; within a month,
-// categories run from largest amount to smallest, with equal amounts ordered by
-// category name. Every category with a transaction is kept, even at zero.
+// category and reports cents spent. Transactions in the Income category are
+// left out, as are the months that contain only such transactions. Months run
+// oldest first; within a month, categories run from largest amount to smallest,
+// with equal amounts ordered by category name. Every category with a
+// transaction is kept, even at zero or below.
 func ByMonth(transactions []Categorised) []MonthSpending {
 	if len(transactions) == 0 {
 		return nil
@@ -51,6 +53,9 @@ func ByMonth(transactions []Categorised) []MonthSpending {
 
 	byMonth := make(map[monthKey]map[string]int64)
 	for _, tx := range transactions {
+		if tx.Category == "Income" {
+			continue
+		}
 		key := monthKey{tx.Date.Year(), tx.Date.Month()}
 		byCategory := byMonth[key]
 		if byCategory == nil {

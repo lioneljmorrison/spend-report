@@ -135,3 +135,24 @@ func TestByMonthTotalsAreExactCents(t *testing.T) {
 		},
 	})
 }
+
+func TestByMonthExcludesIncomeAndOffsetsRefunds(t *testing.T) {
+	entries := []export.Categorised{
+		{Date: day(2026, 7, 1), Category: "Groceries", Amount: -1000},
+		{Date: day(2026, 7, 2), Category: "Groceries", Amount: 1000},
+		{Date: day(2026, 7, 3), Category: "Home", Amount: -300},
+		{Date: day(2026, 7, 4), Category: "Home", Amount: 500},
+		{Date: day(2026, 7, 5), Category: "Income", Amount: 250000},
+		{Date: day(2026, 8, 1), Category: "Income", Amount: 180000},
+	}
+	checkMonths(t, export.ByMonth(entries), []export.MonthSpending{
+		{
+			Month: "2026-07",
+			Categories: []export.CategorySpending{
+				{Category: "Groceries", Amount: 0},
+				{Category: "Home", Amount: -200},
+			},
+			Total: -200,
+		},
+	})
+}
