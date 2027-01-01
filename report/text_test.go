@@ -47,6 +47,11 @@ func TestWriteTextSections(t *testing.T) {
 	const skippedText = "\nSkipped rows\n" +
 		"  line 3: bad date \"2026-05-32\"\n" +
 		"  line 12: expected 3 columns, found 2\n"
+	allText := "\nAll months\n" +
+		"  Travel" + strings.Repeat(" ", 21) + "20.00\n" +
+		"  Groceries" + strings.Repeat(" ", 19) + "9.99\n" +
+		"  Home" + strings.Repeat(" ", 22) + "-60.00\n" +
+		"  Total" + strings.Repeat(" ", 21) + "-30.01\n"
 
 	cases := []struct {
 		name    string
@@ -55,7 +60,8 @@ func TestWriteTextSections(t *testing.T) {
 		want    string
 	}{
 		{"one month", []Month{may}, nil, "Spending report\n" + mayText},
-		{"two months", []Month{may, july}, nil, "Spending report\n" + mayText + julyText},
+		{"two months", []Month{may, july}, nil, "Spending report\n" + mayText + julyText + allText},
+		{"two months and skipped rows", []Month{may, july}, skipped, "Spending report\n" + mayText + julyText + skippedText + allText},
 		{"month and skipped rows", []Month{july}, skipped, "Spending report\n" + julyText + skippedText},
 		{"only skipped rows", nil, skipped, "Spending report\n" + skippedText},
 		{"nothing to report", nil, nil, "Spending report\n"},
@@ -90,7 +96,13 @@ func TestWriteTextKeepsGivenOrder(t *testing.T) {
 		"\n2026-05\n" +
 		"  Travel" + strings.Repeat(" ", 21) + "20.00\n" +
 		"  Cafe" + strings.Repeat(" ", 24) + "0.00\n" +
-		"  Total" + strings.Repeat(" ", 22) + "20.00\n"
+		"  Total" + strings.Repeat(" ", 22) + "20.00\n" +
+		"\nAll months\n" +
+		"  Travel" + strings.Repeat(" ", 21) + "20.00\n" +
+		"  Groceries" + strings.Repeat(" ", 19) + "9.99\n" +
+		"  Cafe" + strings.Repeat(" ", 24) + "0.00\n" +
+		"  Home" + strings.Repeat(" ", 22) + "-60.00\n" +
+		"  Total" + strings.Repeat(" ", 21) + "-30.01\n"
 	if got := writeText(t, months, nil); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
