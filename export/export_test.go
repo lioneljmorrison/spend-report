@@ -110,6 +110,54 @@ func TestReadAmountsInCents(t *testing.T) {
 	}
 }
 
+func TestReadMinimumInt64Amount(t *testing.T) {
+	accepted := []struct {
+		amount string
+		want   int64
+	}{
+		{"92233720368547758.07", 9223372036854775807},
+		{"-92233720368547758.08", -9223372036854775808},
+		{"-092233720368547758.08", -9223372036854775808},
+	}
+	for _, c := range accepted {
+		input := "Date,Description,Amount\n2027-01-01,Shop," + c.amount + "\n"
+		got, skipped, err := Read(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("Read(amount %s): %v", c.amount, err)
+		}
+		if len(skipped) != 0 {
+			t.Fatalf("amount %s: skipped rows %+v, want none", c.amount, skipped)
+		}
+		if len(got) != 1 {
+			t.Fatalf("amount %s: got %d transactions, want 1", c.amount, len(got))
+		}
+		if got[0].Amount != c.want {
+			t.Errorf("amount %s: got %d cents, want %d", c.amount, got[0].Amount, c.want)
+		}
+	}
+
+	rejected := []string{
+		"92233720368547758.08",
+		"-92233720368547758.09",
+		"-92233720368547759",
+		"-9223372036854775808.00",
+	}
+	for _, amount := range rejected {
+		input := "Date,Description,Amount\n2027-01-01,Shop," + amount + "\n"
+		got, skipped, err := Read(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("Read(amount %s): %v", amount, err)
+		}
+		if len(got) != 0 {
+			t.Errorf("amount %s: got transactions %+v, want none", amount, got)
+		}
+		want := []SkippedRow{{Line: 2, Reason: `bad amount "` + amount + `"`}}
+		if !slices.Equal(skipped, want) {
+			t.Errorf("amount %s: got skipped rows %+v, want %+v", amount, skipped, want)
+		}
+	}
+}
+
 func TestReadTrimsSpaces(t *testing.T) {
 	input := "Date,Description,Amount\n 2026-04-11, Corner Cafe , -3.25 \n2026-04-12 ,Harbour Books,  7 \n"
 	got, _, err := Read(strings.NewReader(input))
