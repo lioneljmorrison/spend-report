@@ -88,6 +88,43 @@ func TestReadRulesRejectsMalformedCSV(t *testing.T) {
 	}
 }
 
+func TestReadRulesRejectsWrongHeader(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"columns reversed", "Category,Match\ngreenway,Groceries\n"},
+		{"other names", "Shop,Category\ngreenway,Groceries\n"},
+		{"lower case names", "match,category\ngreenway,Groceries\n"},
+		{"one column", "Match\ngreenway\n"},
+		{"three columns", "Match,Category,Amount\ngreenway,Groceries,-5\n"},
+		{"second name other", "Match,Other\ngreenway,Groceries\n"},
+		{"first name padded", " Match,Category\ngreenway,Groceries\n"},
+		{"second name padded", "Match, Category\ngreenway,Groceries\n"},
+		{"trailing space in name", "Match,Category \ngreenway,Groceries\n"},
+		{"quoted names reversed", "\"Category\",\"Match\"\ngreenway,Groceries\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rules, err := ReadRules(strings.NewReader(c.input))
+			if err == nil {
+				t.Errorf("ReadRules(%q) = %+v, nil error; want an error", c.input, rules)
+			}
+		})
+	}
+}
+
+func TestReadRulesAcceptsQuotedHeader(t *testing.T) {
+	got, err := ReadRules(strings.NewReader("\"Match\",\"Category\"\ngreenway,Groceries\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Rule{{Match: "greenway", Category: "Groceries"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got rules %+v, want %+v", got, want)
+	}
+}
+
 func TestReadRulesReturnsUnderlyingReadError(t *testing.T) {
 	ioErr := errors.New("disk gone")
 	cases := []struct {
