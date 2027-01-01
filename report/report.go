@@ -4,6 +4,7 @@ package report
 import (
 	"cmp"
 	"fmt"
+	"math/big"
 	"slices"
 	"time"
 )
@@ -40,14 +41,19 @@ func (k monthKey) String() string {
 // ByMonth returns one Month for each calendar month with a transaction in
 // spends, oldest first. Categories are ordered by descending amount, with ties
 // broken by ascending category name, and Total is the sum of their amounts.
-func ByMonth(spends []Spend) []Month {
-	sums := make(map[monthKey]map[string]int64)
+// It returns an error if any category amount or monthly total does not fit in
+// an int64.
+func ByMonth(spends []Spend) ([]Month, error) {
+	sums := make(map[monthKey]map[string]*big.Int)
 	for _, s := range spends {
 		key := monthKey{year: s.Date.Year(), month: s.Date.Month()}
 		if sums[key] == nil {
-			sums[key] = make(map[string]int64)
+			sums[key] = make(map[string]*big.Int)
 		}
-		sums[key][s.Category] += s.Amount
+		if sums[key][s.Category] == nil {
+			sums[key][s.Category] = new(big.Int)
+		}
+		sums[key][s.Category].Add(sums[key][s.Category], big.NewInt(s.Amount))
 	}
 
 	keys := make([]monthKey, 0, len(sums))
@@ -65,11 +71,17 @@ func ByMonth(spends []Spend) []Month {
 	for _, key := range keys {
 		byCategory := sums[key]
 		entries := make([]Entry, 0, len(byCategory))
-		var total int64
+		total := new(big.Int)
 		for category, sum := range byCategory {
-			amount := -sum
-			entries = append(entries, Entry{Category: category, Amount: amount})
-			total += amount
+			amount := new(big.Int).Neg(sum)
+			if !amount.IsInt64() {
+				return nil, fmt.Errorf("category %q amount in %s exceeds int64", category, key)
+			}
+			entries = append(entries, Entry{Category: category, Amount: amount.Int64()})
+			total.Add(total, amount)
+		}
+		if !total.IsInt64() {
+			return nil, fmt.Errorf("month %s total exceeds int64", key)
 		}
 		slices.SortFunc(entries, func(a, b Entry) int {
 			if c := cmp.Compare(b.Amount, a.Amount); c != 0 {
@@ -80,8 +92,8 @@ func ByMonth(spends []Spend) []Month {
 		months = append(months, Month{
 			Month:      key.String(),
 			Categories: entries,
-			Total:      total,
+			Total:      total.Int64(),
 		})
 	}
-	return months
+	return months, nil
 }
