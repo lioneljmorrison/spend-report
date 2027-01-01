@@ -7,9 +7,8 @@
 The report goes to standard output. `samples/*/report.txt`,
 `samples/*/report.csv`, and `samples/*/report.json` are the reference for how
 each format looks. The default format is `text`. A CSV report has only the
-category rows, without totals or skipped rows. The "All months" summary
-section is planned for a later story; the "All months" section of
-`samples/refunds/report.txt` also illustrates that planned feature.
+category rows, without totals or skipped rows. In text, the "All months"
+section of `samples/refunds/report.txt` adds up every month by category.
 
 ## The export
 
@@ -37,8 +36,8 @@ in upper or lower case. One that no rule matches is in `Other`.
   left out.
 - In a month, the category with the largest amount comes first, and equal
   amounts go by name. Any category with a transaction is listed, even at 0.00.
-- Planned: when there is more than one month, the text report ends with a
-  section that adds them all up.
+- When there is more than one month, the text report ends with an "All months"
+  section that adds them all up, after any skipped rows.
 - Amounts are exact, with two digits after the point.
 - In text, a category's name fills 20 characters and its amount is aligned to
   the right in 12.

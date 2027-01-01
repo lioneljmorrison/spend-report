@@ -96,13 +96,56 @@ func TestSpendPrintsSampleReports(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The section that adds up all months is not part of the report yet.
-			want, _, _ := strings.Cut(string(reference), "\nAll months\n")
+			want := string(reference)
 
 			checkReport(t, want, "-categories", categories, exportFile)
 			checkReport(t, want, "-categories", categories, "-format", "text", exportFile)
 		})
 	}
+}
+
+func TestSpendEndsWithAllMonths(t *testing.T) {
+	categories := writeInput(t, "rules.csv", goodCategories)
+
+	t.Run("after the skipped rows", func(t *testing.T) {
+		exportFile := writeInput(t, "bank.csv", "Date,Description,Amount\n"+
+			"2026-07-02,Tile Shop,2.00\n"+
+			"2026-06-01,Tile Shop,-7.05\n"+
+			"2026-06-31,Tile Shop,-1.00\n"+
+			"2026-06-03,Corner Cafe,-3.25\n"+
+			"2026-07-05,Acme Payroll,900\n")
+		want := "Spending report\n" +
+			"\n2026-06\n" +
+			"  Home" + strings.Repeat(" ", 24) + "7.05\n" +
+			"  Other" + strings.Repeat(" ", 23) + "3.25\n" +
+			"  Total" + strings.Repeat(" ", 22) + "10.30\n" +
+			"\n2026-07\n" +
+			"  Home" + strings.Repeat(" ", 23) + "-2.00\n" +
+			"  Total" + strings.Repeat(" ", 22) + "-2.00\n" +
+			"\nSkipped rows\n" +
+			"  line 4: bad date \"2026-06-31\"\n" +
+			"\nAll months\n" +
+			"  Home" + strings.Repeat(" ", 24) + "5.05\n" +
+			"  Other" + strings.Repeat(" ", 23) + "3.25\n" +
+			"  Total" + strings.Repeat(" ", 23) + "8.30\n"
+		checkReport(t, want, "-categories", categories, exportFile)
+	})
+	t.Run("not when the other month has only income", func(t *testing.T) {
+		exportFile := writeInput(t, "bank.csv", goodExport+"2026-07-05,Acme Payroll,900\n")
+		checkReport(t, goodReport, "-categories", categories, exportFile)
+	})
+	t.Run("with a sum no single month could hold", func(t *testing.T) {
+		exportFile := writeInput(t, "bank.csv", "Date,Description,Amount\n"+
+			"2026-06-01,Tile Shop,-92233720368547758.07\n"+
+			"2026-07-01,Tile Shop,-92233720368547758.07\n")
+		stdout, stderr, status := runSpend(t, "-categories", categories, exportFile)
+		if status != 0 {
+			t.Fatalf("exited with status %d, want 0; stderr: %s", status, stderr)
+		}
+		if want := " 184467440737095516.14\n"; !strings.HasSuffix(stdout, want) {
+			t.Errorf("printed:\n%s\nwant a last line ending with%s", stdout, want)
+		}
+	})
 }
 
 func TestSpendReportsSkippedRowsWithoutSpending(t *testing.T) {
