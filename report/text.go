@@ -1,4 +1,4 @@
-// Package report writes spending reports as text.
+// Package report writes spending reports as text, CSV or JSON.
 package report
 
 import (
