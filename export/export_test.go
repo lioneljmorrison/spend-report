@@ -70,11 +70,12 @@ func TestReadSamples(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer f.Close()
-			got, err := export.Read(f)
+			got, skipped, err := export.Read(f)
 			if err != nil {
 				t.Fatalf("Read: %v", err)
 			}
 			checkTransactions(t, got, tt.want)
+			checkSkipped(t, skipped, nil)
 		})
 	}
 }
@@ -107,7 +108,7 @@ func TestReadRows(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := export.Read(strings.NewReader(header + tt.rows))
+			got, _, err := export.Read(strings.NewReader(header + tt.rows))
 			if err != nil {
 				t.Fatalf("Read: %v", err)
 			}
@@ -130,7 +131,7 @@ func TestReadIgnoresSpacesAroundValues(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := export.Read(strings.NewReader(header + tt.row + "\n"))
+			got, _, err := export.Read(strings.NewReader(header + tt.row + "\n"))
 			if err != nil {
 				t.Fatalf("Read: %v", err)
 			}
@@ -165,7 +166,7 @@ func TestReadKeepsAmountsExact(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.amount, func(t *testing.T) {
-			got, err := export.Read(strings.NewReader(header + "2026-01-05,Corner Cafe," + tt.amount + "\n"))
+			got, _, err := export.Read(strings.NewReader(header + "2026-01-05,Corner Cafe," + tt.amount + "\n"))
 			if err != nil {
 				t.Fatalf("Read: %v", err)
 			}
@@ -190,7 +191,7 @@ func TestReadReportsInputFailure(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := export.Read(io.MultiReader(strings.NewReader(tt.before), iotest.ErrReader(broken)))
+			_, _, err := export.Read(io.MultiReader(strings.NewReader(tt.before), iotest.ErrReader(broken)))
 			if !errors.Is(err, broken) {
 				t.Fatalf("Read error = %v, want %v", err, broken)
 			}

@@ -80,7 +80,7 @@ func TestByMonthSamples(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer exportFile.Close()
-			transactions, err := export.Read(exportFile)
+			transactions, _, err := export.Read(exportFile)
 			if err != nil {
 				t.Fatalf("export.Read: %v", err)
 			}
