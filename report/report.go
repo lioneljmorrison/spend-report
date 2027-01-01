@@ -38,14 +38,17 @@ func (k monthKey) String() string {
 	return fmt.Sprintf("%04d-%02d", k.year, k.month)
 }
 
-// ByMonth returns one Month for each calendar month with a transaction in
-// spends, oldest first. Categories are ordered by descending amount, with ties
-// broken by ascending category name, and Total is the sum of their amounts.
-// It returns an error if any category amount or monthly total does not fit in
-// an int64.
+// ByMonth returns one Month for each calendar month with a transaction outside
+// the "Income" category, oldest first. Transactions in "Income" are ignored.
+// Categories are ordered by descending amount, with ties broken by ascending
+// category name, and Total is the sum of their amounts. It returns an error if
+// any category amount or monthly total does not fit in an int64.
 func ByMonth(spends []Spend) ([]Month, error) {
 	sums := make(map[monthKey]map[string]*big.Int)
 	for _, s := range spends {
+		if s.Category == "Income" {
+			continue
+		}
 		key := monthKey{year: s.Date.Year(), month: s.Date.Month()}
 		if sums[key] == nil {
 			sums[key] = make(map[string]*big.Int)

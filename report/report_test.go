@@ -319,6 +319,129 @@ func TestByMonthKeepsExactSumsAtTheLimits(t *testing.T) {
 	}
 }
 
+func TestByMonthLeavesOutIncome(t *testing.T) {
+	cases := []struct {
+		name   string
+		spends []Spend
+		want   []Month
+	}{
+		{
+			"salary is not listed or counted",
+			[]Spend{
+				{Date: day(2026, time.January, 28), Category: "Income", Amount: 210000},
+				{Date: day(2026, time.January, 3), Category: "Groceries", Amount: -5420},
+				{Date: day(2026, time.January, 12), Category: "Travel", Amount: -2000},
+			},
+			[]Month{{Month: "2026-01", Categories: []Entry{{Category: "Groceries", Amount: 5420}, {Category: "Travel", Amount: 2000}}, Total: 7420}},
+		},
+		{
+			"refund still lowers its category beside income",
+			[]Spend{
+				{Date: day(2026, time.January, 28), Category: "Income", Amount: 210000},
+				{Date: day(2026, time.January, 3), Category: "Groceries", Amount: -5420},
+				{Date: day(2026, time.January, 20), Category: "Groceries", Amount: 420},
+				{Date: day(2026, time.January, 12), Category: "Travel", Amount: -2000},
+			},
+			[]Month{{Month: "2026-01", Categories: []Entry{{Category: "Groceries", Amount: 5000}, {Category: "Travel", Amount: 2000}}, Total: 7000}},
+		},
+		{
+			"income of any amount is left out",
+			[]Spend{
+				{Date: day(2026, time.February, 1), Category: "Income", Amount: -1000},
+				{Date: day(2026, time.February, 2), Category: "Income", Amount: 0},
+				{Date: day(2026, time.February, 3), Category: "Groceries", Amount: -500},
+			},
+			[]Month{{Month: "2026-02", Categories: []Entry{{Category: "Groceries", Amount: 500}}, Total: 500}},
+		},
+		{
+			"zero income does not list a category",
+			[]Spend{
+				{Date: day(2026, time.April, 1), Category: "Income", Amount: 0},
+				{Date: day(2026, time.April, 2), Category: "Groceries", Amount: -300},
+			},
+			[]Month{{Month: "2026-04", Categories: []Entry{{Category: "Groceries", Amount: 300}}, Total: 300}},
+		},
+		{
+			"month with only income is left out",
+			[]Spend{
+				{Date: day(2026, time.January, 4), Category: "Travel", Amount: -100},
+				{Date: day(2026, time.March, 1), Category: "Income", Amount: 300000},
+				{Date: day(2026, time.March, 2), Category: "Income", Amount: 5},
+			},
+			[]Month{{Month: "2026-01", Categories: []Entry{{Category: "Travel", Amount: 100}}, Total: 100}},
+		},
+		{
+			"huge income cannot overflow the month",
+			[]Spend{
+				{Date: day(2026, time.May, 1), Category: "Income", Amount: math.MaxInt64},
+				{Date: day(2026, time.May, 2), Category: "Income", Amount: math.MaxInt64},
+				{Date: day(2026, time.May, 3), Category: "Groceries", Amount: -1},
+			},
+			[]Month{{Month: "2026-05", Categories: []Entry{{Category: "Groceries", Amount: 1}}, Total: 1}},
+		},
+		{
+			"lowercase income is ordinary spending",
+			[]Spend{
+				{Date: day(2026, time.July, 1), Category: "income", Amount: -1000},
+				{Date: day(2026, time.July, 2), Category: "Groceries", Amount: -500},
+			},
+			[]Month{{Month: "2026-07", Categories: []Entry{{Category: "income", Amount: 1000}, {Category: "Groceries", Amount: 500}}, Total: 1500}},
+		},
+		{
+			"uppercase INCOME is a refund category",
+			[]Spend{
+				{Date: day(2026, time.July, 3), Category: "INCOME", Amount: 700},
+				{Date: day(2026, time.July, 4), Category: "Travel", Amount: -200},
+			},
+			[]Month{{Month: "2026-07", Categories: []Entry{{Category: "Travel", Amount: 200}, {Category: "INCOME", Amount: -700}}, Total: -500}},
+		},
+		{
+			"lowercase income alone keeps its month",
+			[]Spend{{Date: day(2026, time.August, 1), Category: "income", Amount: -300}},
+			[]Month{{Month: "2026-08", Categories: []Entry{{Category: "income", Amount: 300}}, Total: 300}},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			checkMonths(t, byMonth(t, c.spends), c.want)
+		})
+	}
+}
+
+func TestByMonthOneMonthSampleLeavesOutIncome(t *testing.T) {
+	rulesFile, err := os.Open("../samples/one-month/categories.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rulesFile.Close()
+	rules, err := category.ReadRules(rulesFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exportFile, err := os.Open("../samples/one-month/export.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer exportFile.Close()
+	transactions, _, err := export.Read(exportFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var spends []Spend
+	for _, tx := range transactions {
+		spends = append(spends, Spend{Date: tx.Date, Category: category.Find(rules, tx.Description), Amount: tx.Amount})
+	}
+	checkMonths(t, byMonth(t, spends), []Month{
+		{
+			Month:      "2026-01",
+			Categories: []Entry{{Category: "Groceries", Amount: 8525}, {Category: "Travel", Amount: 2000}, {Category: "Other", Amount: 1550}, {Category: "Eating out", Amount: 450}},
+			Total:      12525,
+		},
+	})
+}
+
 func TestByMonthBadRowsSample(t *testing.T) {
 	rulesFile, err := os.Open("../samples/bad-rows/categories.csv")
 	if err != nil {
