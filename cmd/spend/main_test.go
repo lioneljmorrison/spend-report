@@ -75,8 +75,7 @@ func writeFile(t *testing.T, dir, name, content string) string {
 	return path
 }
 
-// TestSpendSamples compares with each report.txt up to the section that adds
-// up all months.
+// TestSpendSamples compares with the whole of each report.txt.
 func TestSpendSamples(t *testing.T) {
 	spend := buildSpend(t)
 	for _, sample := range []string{"one-month", "refunds", "bad-rows"} {
@@ -86,7 +85,7 @@ func TestSpendSamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, _, _ := strings.Cut(string(report), "\nAll months\n")
+			want := string(report)
 
 			categories := filepath.Join(dir, "categories.csv")
 			exportFile := filepath.Join(dir, "export.csv")

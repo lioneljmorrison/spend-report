@@ -65,5 +65,9 @@ func run(categoriesPath, format string, args []string) error {
 			Category:    rules.Category(t),
 		})
 	}
-	return report.Text(os.Stdout, spending.ByMonth(entries), skipped)
+	months := spending.ByMonth(entries)
+	if err := report.Text(os.Stdout, months, skipped); err != nil {
+		return err
+	}
+	return report.Totals(os.Stdout, months)
 }
