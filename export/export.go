@@ -17,35 +17,76 @@ type Transaction struct {
 	Amount      int64 // cents; negative is money spent
 }
 
-// Read reads a whole bank export from r, skipping the header row.
-func Read(r io.Reader) ([]Transaction, error) {
-	cr := csv.NewReader(r)
-	cr.FieldsPerRecord = 3
+// SkippedRow reports one data record that could not be read.
+type SkippedRow struct {
+	Line   int    // 1-based line where the record starts
+	Reason string // why the record was rejected
+}
 
-	if _, err := cr.Read(); err != nil {
+// Read reads a whole bank export from r, skipping the header row and any data
+// records that cannot be read. It returns the usable transactions and one
+// SkippedRow for each rejected data record, in input order.
+func Read(r io.Reader) ([]Transaction, []SkippedRow, error) {
+	cr := csv.NewReader(r)
+	cr.FieldsPerRecord = -1
+
+	header, err := cr.Read()
+	if err != nil {
 		if err == io.EOF {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
+	}
+	if len(header) != 3 {
+		return nil, nil, fmt.Errorf("expected 3 columns in header, found %d", len(header))
 	}
 
 	var transactions []Transaction
+	var skipped []SkippedRow
 	for {
 		record, err := cr.Read()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return nil, err
+			parseErr, ok := err.(*csv.ParseError)
+			if ok {
+				skipped = append(skipped, SkippedRow{
+					Line:   parseErr.StartLine,
+					Reason: fmt.Sprintf("bad CSV: %s", parseErr.Err.Error()),
+				})
+				continue
+			}
+			return nil, nil, err
 		}
 
-		date, err := time.Parse("2006-01-02", strings.TrimSpace(record[0]))
-		if err != nil {
-			return nil, err
+		line, _ := cr.FieldPos(0)
+		if len(record) != 3 {
+			skipped = append(skipped, SkippedRow{
+				Line:   line,
+				Reason: fmt.Sprintf("expected 3 columns, found %d", len(record)),
+			})
+			continue
 		}
-		amount, err := parseCents(strings.TrimSpace(record[2]))
+
+		dateText := strings.TrimSpace(record[0])
+		date, err := time.Parse("2006-01-02", dateText)
 		if err != nil {
-			return nil, err
+			skipped = append(skipped, SkippedRow{
+				Line:   line,
+				Reason: fmt.Sprintf("bad date %q", dateText),
+			})
+			continue
+		}
+
+		amountText := strings.TrimSpace(record[2])
+		amount, err := parseCents(amountText)
+		if err != nil {
+			skipped = append(skipped, SkippedRow{
+				Line:   line,
+				Reason: fmt.Sprintf("bad amount %q", amountText),
+			})
+			continue
 		}
 
 		transactions = append(transactions, Transaction{
@@ -54,7 +95,7 @@ func Read(r io.Reader) ([]Transaction, error) {
 			Amount:      amount,
 		})
 	}
-	return transactions, nil
+	return transactions, skipped, nil
 }
 
 // parseCents parses an amount of the form [-]digits[.d|dd] into exact cents.
