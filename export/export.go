@@ -125,12 +125,13 @@ func parseCents(s string) (int64, error) {
 		}
 	}
 
-	cents, err := strconv.ParseInt(whole+frac, 10, 64)
+	centsText := whole + frac
+	if neg {
+		centsText = "-" + centsText
+	}
+	cents, err := strconv.ParseInt(centsText, 10, 64)
 	if err != nil {
 		return 0, invalid
-	}
-	if neg {
-		cents = -cents
 	}
 	return cents, nil
 }
