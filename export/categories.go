@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Rule maps a match substring to a category.
@@ -75,7 +76,18 @@ func foldRune(r rune) rune {
 }
 
 func foldCase(s string) string {
-	return strings.Map(foldRune, s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			b.WriteByte(s[i])
+		} else {
+			b.WriteRune(foldRune(r))
+		}
+		i += size
+	}
+	return b.String()
 }
 
 // CategoryOf returns the category of the first rule whose Match occurs in
