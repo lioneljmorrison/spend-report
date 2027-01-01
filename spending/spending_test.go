@@ -59,7 +59,7 @@ func TestByMonthSamples(t *testing.T) {
 		{"refunds", []string{
 			"2026-01: Groceries 1875, Home 1875; total 3750",
 			"2026-02: Home 6000, Groceries 4210; total 10210",
-			"2026-03: Groceries 999; total 999",
+			"2026-03: Groceries 999, Home -6000; total -5001",
 		}},
 	}
 	for _, tt := range tests {
@@ -87,11 +87,101 @@ func TestByMonthSamples(t *testing.T) {
 
 			var entries []spending.Entry
 			for _, tr := range transactions {
-				if tr.Amount < 0 {
-					entries = append(entries, spending.Entry{Transaction: tr, Category: rules.Category(tr)})
-				}
+				entries = append(entries, spending.Entry{Transaction: tr, Category: rules.Category(tr)})
 			}
 			checkMonths(t, spending.ByMonth(entries), tt.want)
+		})
+	}
+}
+
+func TestByMonthRefundsLowerCategory(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries []spending.Entry
+		want    []string
+	}{
+		{"refund in the same month", []spending.Entry{
+			entry(2026, time.May, 2, "Travel", -500),
+			entry(2026, time.May, 9, "Travel", 200),
+		}, []string{"2026-05: Travel 300; total 300"}},
+		{"refund takes a category to zero", []spending.Entry{
+			entry(2026, time.May, 2, "Home", -500),
+			entry(2026, time.May, 9, "Home", 500),
+			entry(2026, time.May, 10, "Travel", -100),
+		}, []string{"2026-05: Travel 100, Home 0; total 100"}},
+		{"refund takes a category below zero", []spending.Entry{
+			entry(2026, time.May, 2, "Home", -500),
+			entry(2026, time.May, 9, "Home", 800),
+		}, []string{"2026-05: Home -300; total -300"}},
+		{"refund in a later month", []spending.Entry{
+			entry(2026, time.May, 30, "Home", -500),
+			entry(2026, time.June, 2, "Home", 200),
+		}, []string{
+			"2026-05: Home 500; total 500",
+			"2026-06: Home -200; total -200",
+		}},
+		{"refund with no spending in its month", []spending.Entry{
+			entry(2026, time.June, 2, "Home", 200),
+		}, []string{"2026-06: Home -200; total -200"}},
+		{"refund in another category than the spending", []spending.Entry{
+			entry(2026, time.May, 2, "Travel", -100),
+			entry(2026, time.May, 3, "Home", 40),
+		}, []string{"2026-05: Travel 100, Home -40; total 60"}},
+		{"refund cancels spending to a zero month", []spending.Entry{
+			entry(2026, time.May, 1, "Travel", -500),
+			entry(2026, time.May, 9, "Travel", 500),
+		}, []string{"2026-05: Travel 0; total 0"}},
+		{"zero category beside a refund alone", []spending.Entry{
+			entry(2026, time.May, 1, "Eating out", 0),
+			entry(2026, time.May, 2, "Home", 500),
+		}, []string{"2026-05: Eating out 0, Home -500; total -500"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checkMonths(t, spending.ByMonth(tt.entries), tt.want)
+		})
+	}
+}
+
+func TestByMonthLeavesIncomeOut(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries []spending.Entry
+		want    []string
+	}{
+		{"salary is not in its month", []spending.Entry{
+			entry(2026, time.May, 1, "Income", 210000),
+			entry(2026, time.May, 2, "Travel", -500),
+		}, []string{"2026-05: Travel 500; total 500"}},
+		{"money out as Income is not spending", []spending.Entry{
+			entry(2026, time.May, 1, "Income", -300),
+			entry(2026, time.May, 2, "Travel", -500),
+		}, []string{"2026-05: Travel 500; total 500"}},
+		{"zero Income beside another category", []spending.Entry{
+			entry(2026, time.May, 1, "Income", 0),
+			entry(2026, time.May, 2, "Travel", -200),
+		}, []string{"2026-05: Travel 200; total 200"}},
+		{"Income alone leaves its month out", []spending.Entry{
+			entry(2026, time.April, 28, "Income", 210000),
+			entry(2026, time.May, 2, "Travel", -200),
+		}, []string{"2026-05: Travel 200; total 200"}},
+		{"income in lower case is not Income", []spending.Entry{
+			entry(2026, time.May, 1, "Travel", -500),
+			entry(2026, time.May, 2, "income", 200),
+		}, []string{"2026-05: Travel 500, income -200; total 300"}},
+		{"INCOME in upper case is not Income", []spending.Entry{
+			entry(2026, time.May, 1, "Travel", -500),
+			entry(2026, time.May, 2, "INCOME", -300),
+		}, []string{"2026-05: Travel 500, INCOME 300; total 800"}},
+		{"Income in the month of a refund", []spending.Entry{
+			entry(2026, time.May, 1, "Home", -200),
+			entry(2026, time.May, 2, "Home", 50),
+			entry(2026, time.May, 3, "Income", 100000),
+		}, []string{"2026-05: Home 150; total 150"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checkMonths(t, spending.ByMonth(tt.entries), tt.want)
 		})
 	}
 }
