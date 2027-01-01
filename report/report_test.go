@@ -1,6 +1,7 @@
 package report
 
 import (
+	"math"
 	"os"
 	"slices"
 	"testing"
@@ -26,13 +27,22 @@ func checkMonths(t *testing.T, got, want []Month) {
 	}
 }
 
+func byMonth(t *testing.T, spends []Spend) []Month {
+	t.Helper()
+	months, err := ByMonth(spends)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return months
+}
+
 func TestByMonthSumsSpendingPerCategory(t *testing.T) {
 	spends := []Spend{
 		{Date: day(2026, time.January, 3), Category: "Groceries", Amount: -5420},
 		{Date: day(2026, time.January, 9), Category: "Groceries", Amount: -3105},
 		{Date: day(2026, time.January, 12), Category: "Travel", Amount: -2000},
 	}
-	checkMonths(t, ByMonth(spends), []Month{
+	checkMonths(t, byMonth(t, spends), []Month{
 		{
 			Month:      "2026-01",
 			Categories: []Entry{{Category: "Groceries", Amount: 8525}, {Category: "Travel", Amount: 2000}},
@@ -48,7 +58,7 @@ func TestByMonthOrdersMonthsOldestFirst(t *testing.T) {
 		{Date: day(2026, time.December, 30), Category: "Groceries", Amount: -300},
 		{Date: day(2026, time.November, 5), Category: "Travel", Amount: -400},
 	}
-	checkMonths(t, ByMonth(spends), []Month{
+	checkMonths(t, byMonth(t, spends), []Month{
 		{
 			Month:      "2026-11",
 			Categories: []Entry{{Category: "Travel", Amount: 400}, {Category: "Groceries", Amount: 200}},
@@ -72,11 +82,11 @@ func TestByMonthLeavesOutMonthsWithoutTransactions(t *testing.T) {
 		{Date: day(2026, time.January, 4), Category: "Travel", Amount: -100},
 		{Date: day(2026, time.March, 4), Category: "Travel", Amount: -200},
 	}
-	checkMonths(t, ByMonth(spends), []Month{
+	checkMonths(t, byMonth(t, spends), []Month{
 		{Month: "2026-01", Categories: []Entry{{Category: "Travel", Amount: 100}}, Total: 100},
 		{Month: "2026-03", Categories: []Entry{{Category: "Travel", Amount: 200}}, Total: 200},
 	})
-	checkMonths(t, ByMonth(nil), nil)
+	checkMonths(t, byMonth(t, nil), nil)
 }
 
 func TestByMonthOrdersCategoriesByAmount(t *testing.T) {
@@ -109,7 +119,7 @@ func TestByMonthOrdersCategoriesByAmount(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			checkMonths(t, ByMonth(c.spends), []Month{{Month: "2026-01", Categories: c.want, Total: c.total}})
+			checkMonths(t, byMonth(t, c.spends), []Month{{Month: "2026-01", Categories: c.want, Total: c.total}})
 		})
 	}
 }
@@ -120,7 +130,7 @@ func TestByMonthBreaksTiesByCategoryName(t *testing.T) {
 		{Date: day(2026, time.February, 2), Category: "Eating out", Amount: -1875},
 		{Date: day(2026, time.February, 2), Category: "Groceries", Amount: -1875},
 	}
-	checkMonths(t, ByMonth(spends), []Month{
+	checkMonths(t, byMonth(t, spends), []Month{
 		{
 			Month:      "2026-02",
 			Categories: []Entry{{Category: "Eating out", Amount: 1875}, {Category: "Groceries", Amount: 1875}, {Category: "Home", Amount: 1875}},
@@ -135,7 +145,7 @@ func TestByMonthListsCategoryAtZero(t *testing.T) {
 		{Date: day(2026, time.April, 2), Category: "Groceries", Amount: -500},
 		{Date: day(2026, time.April, 3), Category: "Arts", Amount: 0},
 	}
-	checkMonths(t, ByMonth(spends), []Month{
+	checkMonths(t, byMonth(t, spends), []Month{
 		{
 			Month:      "2026-04",
 			Categories: []Entry{{Category: "Groceries", Amount: 500}, {Category: "Arts", Amount: 0}, {Category: "Gifts", Amount: 0}},
@@ -183,7 +193,128 @@ func TestByMonthNegatesSignedSums(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			checkMonths(t, ByMonth(c.spends), []Month{{Month: "2026-05", Categories: c.want, Total: c.total}})
+			checkMonths(t, byMonth(t, c.spends), []Month{{Month: "2026-05", Categories: c.want, Total: c.total}})
+		})
+	}
+}
+
+func TestByMonthRefusesAmountsThatOverflow(t *testing.T) {
+	cases := []struct {
+		name   string
+		spends []Spend
+	}{
+		{
+			"cents at MinInt64 cannot be negated",
+			[]Spend{{Date: day(2026, time.June, 1), Category: "Travel", Amount: math.MinInt64}},
+		},
+		{
+			"category sum reaches MinInt64",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Travel", Amount: -math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: -1},
+			},
+		},
+		{
+			"category sum passes MinInt64",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Travel", Amount: -math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: -2},
+			},
+		},
+		{
+			"category sum passes MaxInt64",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Travel", Amount: math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: math.MaxInt64},
+			},
+		},
+		{
+			"month total passes MaxInt64",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Groceries", Amount: -math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: -1},
+			},
+		},
+		{
+			"month total passes MinInt64",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Groceries", Amount: math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: 1},
+				{Date: day(2026, time.June, 3), Category: "Home", Amount: 1},
+			},
+		},
+		{
+			"one category overflows while the month total fits",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Travel", Amount: -math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: -1},
+				{Date: day(2026, time.June, 3), Category: "Home", Amount: 1},
+			},
+		},
+		{
+			"overflow in a later month",
+			[]Spend{
+				{Date: day(2026, time.January, 4), Category: "Travel", Amount: -100},
+				{Date: day(2026, time.February, 1), Category: "Groceries", Amount: -math.MaxInt64},
+				{Date: day(2026, time.February, 2), Category: "Travel", Amount: -1},
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if months, err := ByMonth(c.spends); err == nil {
+				t.Errorf("got %+v with no error, want an error", months)
+			}
+		})
+	}
+}
+
+func TestByMonthKeepsExactSumsAtTheLimits(t *testing.T) {
+	cases := []struct {
+		name   string
+		spends []Spend
+		want   []Entry
+		total  int64
+	}{
+		{
+			"largest amount negates exactly",
+			[]Spend{{Date: day(2026, time.June, 1), Category: "Travel", Amount: -math.MaxInt64}},
+			[]Entry{{Category: "Travel", Amount: math.MaxInt64}},
+			math.MaxInt64,
+		},
+		{
+			"category sum passes MaxInt64 and comes back",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Travel", Amount: math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: 1},
+				{Date: day(2026, time.June, 3), Category: "Travel", Amount: -2},
+			},
+			[]Entry{{Category: "Travel", Amount: -(math.MaxInt64 - 1)}},
+			-(math.MaxInt64 - 1),
+		},
+		{
+			"category amount of MinInt64 is exact",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Travel", Amount: math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: 1},
+			},
+			[]Entry{{Category: "Travel", Amount: math.MinInt64}},
+			math.MinInt64,
+		},
+		{
+			"month total passes MaxInt64 and comes back",
+			[]Spend{
+				{Date: day(2026, time.June, 1), Category: "Groceries", Amount: -math.MaxInt64},
+				{Date: day(2026, time.June, 2), Category: "Travel", Amount: -math.MaxInt64},
+				{Date: day(2026, time.June, 3), Category: "Home", Amount: math.MaxInt64},
+			},
+			[]Entry{{Category: "Groceries", Amount: math.MaxInt64}, {Category: "Travel", Amount: math.MaxInt64}, {Category: "Home", Amount: -math.MaxInt64}},
+			math.MaxInt64,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			checkMonths(t, byMonth(t, c.spends), []Month{{Month: "2026-06", Categories: c.want, Total: c.total}})
 		})
 	}
 }
@@ -213,7 +344,7 @@ func TestByMonthBadRowsSample(t *testing.T) {
 	for _, tx := range transactions {
 		spends = append(spends, Spend{Date: tx.Date, Category: category.Find(rules, tx.Description), Amount: tx.Amount})
 	}
-	checkMonths(t, ByMonth(spends), []Month{
+	checkMonths(t, byMonth(t, spends), []Month{
 		{
 			Month:      "2026-04",
 			Categories: []Entry{{Category: "Groceries", Amount: 1200}, {Category: "Eating out", Amount: 325}},
