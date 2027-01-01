@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"unicode/utf8"
 
 	"github.com/lioneljmorrison/spend-report/export"
 	"github.com/lioneljmorrison/spend-report/spending"
@@ -36,8 +37,17 @@ type jsonReport struct {
 // filters nor adds up the months, categories, totals or skipped rows. Months
 // are written as YYYY-MM, and amounts and totals are written in full from their
 // exact cent values with two digits after the point. Empty lists are written as
-// []. JSON returns an error if writing to w fails.
+// []. A category name that is not valid UTF-8 is refused with an error and
+// nothing is written. JSON still returns an error if writing to w fails.
 func JSON(w io.Writer, months []spending.Month, skipped []export.Skipped) error {
+	for _, m := range months {
+		for _, c := range m.Categories {
+			if !utf8.ValidString(c.Category) {
+				return fmt.Errorf("report: category %q is not valid UTF-8", c.Category)
+			}
+		}
+	}
+
 	out := jsonReport{
 		Months:  make([]jsonMonth, 0, len(months)),
 		Skipped: make([]jsonSkipped, 0, len(skipped)),
