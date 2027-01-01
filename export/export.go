@@ -43,7 +43,11 @@ type Skipped struct {
 
 // Read reads a bank export and returns its transactions and skipped rows in the
 // order of the file. A bad date, bad amount, or wrong column count skips only
-// that row; an invalid header or an input failure is fatal.
+// that row. Broken quoting in a data row is reported as a skipped record with
+// the line where the record starts and the text of the CSV error, and reading
+// resumes with the next record returned by encoding/csv. An unclosed quote can
+// consume the rest of the input as one skipped record. An invalid header or an
+// input failure is fatal.
 func Read(r io.Reader) ([]Transaction, []Skipped, error) {
 	in := &readerErrors{r: r}
 	cr := csv.NewReader(in)
@@ -76,6 +80,14 @@ func Read(r io.Reader) ([]Transaction, []Skipped, error) {
 		}
 		if err == io.EOF {
 			return transactions, skipped, nil
+		}
+		var pe *csv.ParseError
+		if errors.As(err, &pe) {
+			skipped = append(skipped, Skipped{
+				Line:   pe.StartLine,
+				Reason: err.Error(),
+			})
+			continue
 		}
 		if err != nil {
 			return nil, nil, err
