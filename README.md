@@ -2,13 +2,14 @@
 
 `spend` reads a bank export and says what was spent each month, by category.
 
-    spend -categories categories.csv [-format text] export.csv
+    spend -categories categories.csv [-format text|csv|json] export.csv
 
-The report goes to standard output. `samples/*/report.txt` are the reference
-for how a text report looks. CSV and JSON formats, and the "All months"
-summary section, are planned for later stories; `samples/*/report.csv`,
-`samples/*/report.json`, and the "All months" section of
-`samples/refunds/report.txt` also illustrate those planned features.
+The report goes to standard output. `samples/*/report.txt`,
+`samples/*/report.csv`, and `samples/*/report.json` are the reference for how
+each format looks. The default format is `text`. A CSV report has only the
+category rows, without totals or skipped rows. The "All months" summary
+section is planned for a later story; the "All months" section of
+`samples/refunds/report.txt` also illustrates that planned feature.
 
 ## The export
 
@@ -17,8 +18,8 @@ A CSV file with a header and three columns: `Date,Description,Amount`.
 - A date is `YYYY-MM-DD`. An amount is an optional minus sign, digits, and
   optionally a point with one or two digits. Spaces around a value are ignored.
 - A negative amount is money spent. A positive one is money coming in.
-- A row that cannot be read is skipped, never guessed at, and the report says
-  which line and why.
+- A row that cannot be read is skipped, never guessed at. The text and JSON
+  reports give the line and reason for each skipped row.
 
 ## Categories
 

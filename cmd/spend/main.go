@@ -20,14 +20,24 @@ func main() {
 		fs := flag.NewFlagSet("spend", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		categoriesPath := fs.String("categories", "", "path to the categories CSV file")
-		format := fs.String("format", "text", "report format (text)")
+		format := fs.String("format", "text", "report format (text, csv or json)")
 		if err := fs.Parse(args); err != nil {
 			return err
 		}
 		if *categoriesPath == "" {
 			return errors.New("missing -categories flag")
 		}
-		if *format != "text" {
+		var writeReport func(io.Writer, []report.Month, []export.SkippedRow) error
+		switch *format {
+		case "text":
+			writeReport = report.WriteText
+		case "csv":
+			writeReport = func(w io.Writer, months []report.Month, _ []export.SkippedRow) error {
+				return report.WriteCSV(w, months)
+			}
+		case "json":
+			writeReport = report.WriteJSON
+		default:
 			return fmt.Errorf("unsupported format %q", *format)
 		}
 		if fs.NArg() != 1 {
@@ -70,7 +80,7 @@ func main() {
 		// A closed stdout pipe should come back as a write error instead of
 		// terminating the process on SIGPIPE.
 		signal.Ignore(syscall.SIGPIPE)
-		return report.WriteText(stdout, months, skipped)
+		return writeReport(stdout, months, skipped)
 	}
 
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
