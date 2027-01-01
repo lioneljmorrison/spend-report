@@ -2,10 +2,13 @@
 
 `spend` reads a bank export and says what was spent each month, by category.
 
-    spend -categories categories.csv [-format text|csv|json] export.csv
+    spend -categories categories.csv [-format text] export.csv
 
-The report goes to standard output. `samples/` holds exports with the reports
-they must give; they are the reference for how a report looks.
+The report goes to standard output. `samples/*/report.txt` are the reference
+for how a text report looks. CSV and JSON formats, and the "All months"
+summary section, are planned for later stories; `samples/*/report.csv`,
+`samples/*/report.json`, and the "All months" section of
+`samples/refunds/report.txt` also illustrate those planned features.
 
 ## The export
 
@@ -33,8 +36,8 @@ in upper or lower case. One that no rule matches is in `Other`.
   left out.
 - In a month, the category with the largest amount comes first, and equal
   amounts go by name. Any category with a transaction is listed, even at 0.00.
-- When there is more than one month, the text report ends with a section that
-  adds them all up.
+- Planned: when there is more than one month, the text report ends with a
+  section that adds them all up.
 - Amounts are exact, with two digits after the point.
 - In text, a category's name fills 20 characters and its amount is aligned to
   the right in 12.
