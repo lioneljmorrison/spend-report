@@ -58,12 +58,15 @@ func writeAmountLine(w io.Writer, name string, cents int64) error {
 	if pad < 0 {
 		pad = 0
 	}
-	return writeLine(w, "  "+name+strings.Repeat(" ", pad)+formatCents(cents))
+	amount := formatCents(cents)
+	if n := len(amount); n < 12 {
+		amount = strings.Repeat(" ", 12-n) + amount
+	}
+	return writeLine(w, "  "+name+strings.Repeat(" ", pad)+amount)
 }
 
-// formatCents renders exact cents with two fractional digits, right-aligned in
-// a field of 12 characters. It avoids floating point so every int64 value,
-// including math.MinInt64, is exact.
+// formatCents renders exact cents with two fractional digits. It avoids
+// floating point so every int64 value, including math.MinInt64, is exact.
 func formatCents(cents int64) string {
 	sign := ""
 	mag := uint64(cents)
@@ -71,9 +74,5 @@ func formatCents(cents int64) string {
 		sign = "-"
 		mag = ^mag + 1
 	}
-	s := fmt.Sprintf("%s%d.%02d", sign, mag/100, mag%100)
-	if n := len(s); n < 12 {
-		return strings.Repeat(" ", 12-n) + s
-	}
-	return s
+	return fmt.Sprintf("%s%d.%02d", sign, mag/100, mag%100)
 }
