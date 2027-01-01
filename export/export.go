@@ -18,16 +18,40 @@ type Transaction struct {
 	Amount      int64     // in cents; negative is money spent, positive is money coming in
 }
 
+// Skipped is a row of a bank export that was left out because it cannot be read.
+type Skipped struct {
+	Line   int    // the line of the file the row starts on; the first line is 1
+	Reason string // why the row cannot be read
+}
+
 // Read reads a bank export and returns its transactions in the order of the file.
 func Read(r io.Reader) ([]Transaction, error) {
+	transactions, _, err := read(r, false)
+	if err != nil {
+		return nil, err
+	}
+	return transactions, nil
+}
+
+// ReadWithSkipped reads a bank export and returns the transactions it can read
+// and the rows it left out, both in the order of the file.
+func ReadWithSkipped(r io.Reader) ([]Transaction, []Skipped, error) {
+	return read(r, true)
+}
+
+// read implements Read and ReadWithSkipped. When keepSkipped is false, the
+// first row that cannot be read fails the whole file; otherwise such a row is
+// recorded in skipped and reading continues.
+func read(r io.Reader, keepSkipped bool) ([]Transaction, []Skipped, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
-		return nil, fmt.Errorf("export: read: %w", err)
+		return nil, nil, fmt.Errorf("export: read: %w", err)
 	}
 
 	s := string(data)
 	pos, line := 0, 1
 	var transactions []Transaction
+	var skipped []Skipped
 	headerSeen := false
 
 	for {
@@ -39,38 +63,49 @@ func Read(r io.Reader) ([]Transaction, error) {
 		startLine := line
 		fields, err := readRecord(s, &pos, &line)
 		if err != nil {
-			return nil, fmt.Errorf("export: line %d: %w", startLine, err)
+			return nil, skipped, fmt.Errorf("export: line %d: %w", startLine, err)
 		}
 		if !headerSeen {
 			if len(fields) != 3 || fields[0] != "Date" || fields[1] != "Description" || fields[2] != "Amount" {
-				return nil, fmt.Errorf("export: line %d: header %q, want Date,Description,Amount", startLine, fields)
+				return nil, skipped, fmt.Errorf("export: line %d: header %q, want Date,Description,Amount", startLine, fields)
 			}
 			headerSeen = true
 			continue
 		}
 
-		if len(fields) != 3 {
-			return nil, fmt.Errorf("export: line %d: got %d columns, want 3", startLine, len(fields))
+		var reason string
+		var rowErr error
+		switch {
+		case len(fields) != 3:
+			reason = fmt.Sprintf("expected 3 columns, found %d", len(fields))
+			rowErr = fmt.Errorf("got %d columns, want 3", len(fields))
+		default:
+			date, err := parseDate(fields[0])
+			if err != nil {
+				reason = fmt.Sprintf("bad date %q", fields[0])
+				rowErr = err
+			} else if amount, err := parseCents(fields[2]); err != nil {
+				reason = fmt.Sprintf("bad amount %q", fields[2])
+				rowErr = err
+			} else {
+				transactions = append(transactions, Transaction{
+					Date:        date,
+					Description: fields[1],
+					Amount:      amount,
+				})
+				continue
+			}
 		}
-		date, err := parseDate(fields[0])
-		if err != nil {
-			return nil, fmt.Errorf("export: line %d: %w", startLine, err)
+		if !keepSkipped {
+			return nil, skipped, fmt.Errorf("export: line %d: %w", startLine, rowErr)
 		}
-		amount, err := parseCents(fields[2])
-		if err != nil {
-			return nil, fmt.Errorf("export: line %d: %w", startLine, err)
-		}
-		transactions = append(transactions, Transaction{
-			Date:        date,
-			Description: fields[1],
-			Amount:      amount,
-		})
+		skipped = append(skipped, Skipped{Line: startLine, Reason: reason})
 	}
 
 	if !headerSeen {
-		return nil, fmt.Errorf("export: missing header")
+		return nil, skipped, fmt.Errorf("export: missing header")
 	}
-	return transactions, nil
+	return transactions, skipped, nil
 }
 
 // isRecordBreak reports whether s[pos] starts a record terminator.
