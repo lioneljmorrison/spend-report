@@ -68,7 +68,10 @@ func run(args []string, stdout io.Writer) error {
 	var report string
 	switch *format {
 	case "text":
-		report = formatTextReport(months, skipped)
+		report, err = formatTextReport(months, skipped)
+		if err != nil {
+			return err
+		}
 	case "csv":
 		report, err = formatCSVReport(months)
 		if err != nil {
@@ -116,27 +119,47 @@ func readExportFile(path string) ([]export.Transaction, []export.Skipped, error)
 	return transactions, skipped, nil
 }
 
-func formatTextReport(months []export.MonthSpending, skipped []export.Skipped) string {
+func formatTextReport(months []export.MonthSpending, skipped []export.Skipped) (string, error) {
 	var b strings.Builder
 	b.WriteString("Spending report\n\n")
-	for i, month := range months {
+	hasSection := false
+	for _, month := range months {
+		if hasSection {
+			b.WriteByte('\n')
+		}
+		hasSection = true
 		b.WriteString(month.Month)
 		b.WriteByte('\n')
 		for _, c := range month.Categories {
 			writeTextLine(&b, c.Category, formatCents(c.Amount))
 		}
 		writeTextLine(&b, "Total", formatCents(month.Total))
-		if i+1 < len(months) || len(skipped) > 0 {
-			b.WriteByte('\n')
-		}
 	}
 	if len(skipped) > 0 {
+		if hasSection {
+			b.WriteByte('\n')
+		}
+		hasSection = true
 		b.WriteString("Skipped rows\n")
 		for _, s := range skipped {
 			fmt.Fprintf(&b, "  line %d: %s\n", s.Line, s.Reason)
 		}
 	}
-	return b.String()
+	if len(months) > 1 {
+		categories, total, err := export.AllMonths(months)
+		if err != nil {
+			return "", err
+		}
+		if hasSection {
+			b.WriteByte('\n')
+		}
+		b.WriteString("All months\n")
+		for _, c := range categories {
+			writeTextLine(&b, c.Category, formatCents(c.Amount))
+		}
+		writeTextLine(&b, "Total", formatCents(total))
+	}
+	return b.String(), nil
 }
 
 func writeTextLine(b *strings.Builder, name, amount string) {
