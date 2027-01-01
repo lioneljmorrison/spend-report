@@ -22,9 +22,10 @@ A CSV file with a header and three columns: `Date,Description,Amount`.
 
 ## Categories
 
-A CSV file with a header and two columns: `Match,Category`. A transaction is in
-the category of the first rule whose match appears anywhere in its description,
-in upper or lower case. One that no rule matches is in `Other`.
+A CSV file with a header and two columns: `Match,Category`. The categories file
+must be UTF-8. A transaction is in the category of the first rule whose match
+appears anywhere in its description, in upper or lower case. One that no rule
+matches is in `Other`.
 
 - Transactions in the category `Income` are not spending and are left out.
 - Money coming in to any other category is a refund. It lowers that category in

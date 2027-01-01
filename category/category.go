@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 // Rule is one row of the categories file.
@@ -42,6 +43,17 @@ func (rec *readErrorRecorder) join(err error) error {
 	return err
 }
 
+// checkUTF8Fields rejects records containing fields that are not valid UTF-8,
+// since Go's JSON encoder replaces invalid bytes with U+FFFD.
+func checkUTF8Fields(fields []string) error {
+	for _, field := range fields {
+		if !utf8.ValidString(field) {
+			return errors.New("invalid UTF-8 in categories file")
+		}
+	}
+	return nil
+}
+
 // ReadRules reads the categories CSV from r, skipping the header row and
 // returning one Rule for each data row in file order.
 func ReadRules(r io.Reader) ([]Rule, error) {
@@ -61,6 +73,9 @@ func ReadRules(r io.Reader) ([]Rule, error) {
 	if rec.err != nil {
 		return nil, rec.err
 	}
+	if err := checkUTF8Fields(header); err != nil {
+		return nil, rec.join(err)
+	}
 	if len(header) != 2 {
 		return nil, rec.join(fmt.Errorf("expected 2 columns in header, found %d", len(header)))
 	}
@@ -78,13 +93,20 @@ func ReadRules(r io.Reader) ([]Rule, error) {
 			return rules, nil
 		}
 		if err != nil {
+			// encoding/csv returns the fields alongside ErrFieldCount, so a
+			// wrong-field-count record can still be checked for invalid UTF-8.
+			if rec.err == nil && errors.Is(err, csv.ErrFieldCount) {
+				if utf8Err := checkUTF8Fields(record); utf8Err != nil {
+					return nil, rec.join(utf8Err)
+				}
+			}
 			return nil, rec.join(err)
 		}
 		if rec.err != nil {
 			return nil, rec.err
 		}
-		if len(record) != 2 {
-			return nil, rec.join(fmt.Errorf("expected 2 columns in rule, found %d", len(record)))
+		if err := checkUTF8Fields(record); err != nil {
+			return nil, rec.join(err)
 		}
 		rules = append(rules, Rule{Match: record[0], Category: record[1]})
 	}
