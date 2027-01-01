@@ -112,12 +112,20 @@ func ReadRules(r io.Reader) ([]Rule, error) {
 	}
 }
 
+// foldCase brings s to a common form for case-insensitive comparison. Upper
+// casing first unifies letters with several lower-case forms (such as ς/σ/Σ,
+// ϑ/θ/Θ, ſ/s/S, µ/μ/Μ and ı/i/I); lower casing afterwards preserves matches
+// that only lower casing brings together (such as İ/i and the ohm sign U+2126/ω).
+func foldCase(s string) string {
+	return strings.ToLower(strings.ToUpper(s))
+}
+
 // Find returns the category of the first rule whose Match appears anywhere in
 // description, ignoring case, or Other when no rule matches.
 func Find(rules []Rule, description string) string {
-	lower := strings.ToLower(description)
+	folded := foldCase(description)
 	for _, rule := range rules {
-		if strings.Contains(lower, strings.ToLower(rule.Match)) {
+		if strings.Contains(folded, foldCase(rule.Match)) {
 			return rule.Category
 		}
 	}
