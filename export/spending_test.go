@@ -32,10 +32,20 @@ func checkMonths(t *testing.T, got, want []export.MonthSpending) {
 	}
 }
 
+func mustByMonth(t *testing.T, entries []export.Categorised) []export.MonthSpending {
+	t.Helper()
+	got, err := export.ByMonth(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 func TestByMonthEmpty(t *testing.T) {
 	for _, in := range [][]export.Categorised{nil, []export.Categorised{}} {
-		if got := export.ByMonth(in); len(got) != 0 {
-			t.Errorf("ByMonth(%v) = %+v, want no months", in, got)
+		got, err := export.ByMonth(in)
+		if got != nil || err != nil {
+			t.Errorf("ByMonth(%v) = %+v, %v; want nil, nil", in, got, err)
 		}
 	}
 }
@@ -48,7 +58,7 @@ func TestByMonthMonthsOldestFirst(t *testing.T) {
 		{Date: day(2026, 3, 2), Category: "Groceries", Amount: -500},
 		{Date: day(2026, 1, 28), Category: "Travel", Amount: -300},
 	}
-	checkMonths(t, export.ByMonth(entries), []export.MonthSpending{
+	checkMonths(t, mustByMonth(t, entries), []export.MonthSpending{
 		{
 			Month: "2025-12",
 			Categories: []export.CategorySpending{
@@ -81,7 +91,7 @@ func TestByMonthSumsTransactionsBeforeOrdering(t *testing.T) {
 		{Date: day(2026, 4, 4), Category: "Travel", Amount: -5000},
 		{Date: day(2026, 4, 9), Category: "Groceries", Amount: -2500},
 	}
-	checkMonths(t, export.ByMonth(entries), []export.MonthSpending{
+	checkMonths(t, mustByMonth(t, entries), []export.MonthSpending{
 		{
 			Month: "2026-04",
 			Categories: []export.CategorySpending{
@@ -102,7 +112,7 @@ func TestByMonthOrdersCategoriesByAmountThenName(t *testing.T) {
 		{Date: day(2026, 5, 5), Category: "Groceries", Amount: -700},
 		{Date: day(2026, 5, 6), Category: "Pets", Amount: -700},
 	}
-	checkMonths(t, export.ByMonth(entries), []export.MonthSpending{
+	checkMonths(t, mustByMonth(t, entries), []export.MonthSpending{
 		{
 			Month: "2026-05",
 			Categories: []export.CategorySpending{
@@ -124,7 +134,7 @@ func TestByMonthTotalsAreExactCents(t *testing.T) {
 		{Date: day(2026, 6, 2), Category: "Groceries", Amount: -1},
 		{Date: day(2026, 6, 3), Category: "Travel", Amount: -1},
 	}
-	checkMonths(t, export.ByMonth(entries), []export.MonthSpending{
+	checkMonths(t, mustByMonth(t, entries), []export.MonthSpending{
 		{
 			Month: "2026-06",
 			Categories: []export.CategorySpending{
@@ -145,7 +155,7 @@ func TestByMonthExcludesIncomeAndOffsetsRefunds(t *testing.T) {
 		{Date: day(2026, 7, 5), Category: "Income", Amount: 250000},
 		{Date: day(2026, 8, 1), Category: "Income", Amount: 180000},
 	}
-	checkMonths(t, export.ByMonth(entries), []export.MonthSpending{
+	checkMonths(t, mustByMonth(t, entries), []export.MonthSpending{
 		{
 			Month: "2026-07",
 			Categories: []export.CategorySpending{

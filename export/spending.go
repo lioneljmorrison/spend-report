@@ -2,11 +2,16 @@ package export
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
 )
+
+// ErrOverflow is returned when a final spending total is outside the int64 range.
+var ErrOverflow = errors.New("export: spending total out of range")
 
 // Categorised is a transaction with its assigned category.
 type Categorised struct {
@@ -46,12 +51,16 @@ func (k monthKey) compare(other monthKey) int {
 // oldest first; within a month, categories run from largest amount to smallest,
 // with equal amounts ordered by category name. Every category with a
 // transaction is kept, even at zero or below.
-func ByMonth(transactions []Categorised) []MonthSpending {
+//
+// Sums are kept exact regardless of how far a running total leaves the int64
+// range. If any final category total or monthly total is outside the int64
+// range, ByMonth returns nil and ErrOverflow.
+func ByMonth(transactions []Categorised) ([]MonthSpending, error) {
 	if len(transactions) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	byMonth := make(map[monthKey]map[string]int64)
+	byMonth := make(map[monthKey]map[string]*big.Int)
 	for _, tx := range transactions {
 		if tx.Category == "Income" {
 			continue
@@ -59,10 +68,15 @@ func ByMonth(transactions []Categorised) []MonthSpending {
 		key := monthKey{tx.Date.Year(), tx.Date.Month()}
 		byCategory := byMonth[key]
 		if byCategory == nil {
-			byCategory = make(map[string]int64)
+			byCategory = make(map[string]*big.Int)
 			byMonth[key] = byCategory
 		}
-		byCategory[tx.Category] -= tx.Amount
+		sum := byCategory[tx.Category]
+		if sum == nil {
+			sum = new(big.Int)
+			byCategory[tx.Category] = sum
+		}
+		sum.Sub(sum, big.NewInt(tx.Amount))
 	}
 
 	keys := make([]monthKey, 0, len(byMonth))
@@ -71,14 +85,25 @@ func ByMonth(transactions []Categorised) []MonthSpending {
 	}
 	slices.SortFunc(keys, monthKey.compare)
 
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
 	months := make([]MonthSpending, 0, len(keys))
 	for _, key := range keys {
 		byCategory := byMonth[key]
 		categories := make([]CategorySpending, 0, len(byCategory))
-		var total int64
-		for category, amount := range byCategory {
+		total := new(big.Int)
+		for category, sum := range byCategory {
+			if !sum.IsInt64() {
+				return nil, ErrOverflow
+			}
+			amount := sum.Int64()
 			categories = append(categories, CategorySpending{Category: category, Amount: amount})
-			total += amount
+			total.Add(total, sum)
+		}
+		if !total.IsInt64() {
+			return nil, ErrOverflow
 		}
 		slices.SortFunc(categories, func(a, b CategorySpending) int {
 			if c := cmp.Compare(b.Amount, a.Amount); c != 0 {
@@ -89,8 +114,8 @@ func ByMonth(transactions []Categorised) []MonthSpending {
 		months = append(months, MonthSpending{
 			Month:      fmt.Sprintf("%04d-%02d", key.year, key.month),
 			Categories: categories,
-			Total:      total,
+			Total:      total.Int64(),
 		})
 	}
-	return months
+	return months, nil
 }
