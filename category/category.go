@@ -64,6 +64,9 @@ func ReadRules(r io.Reader) ([]Rule, error) {
 	if len(header) != 2 {
 		return nil, rec.join(fmt.Errorf("expected 2 columns in header, found %d", len(header)))
 	}
+	if header[0] != "Match" || header[1] != "Category" {
+		return nil, rec.join(fmt.Errorf("expected header Match,Category, found %q,%q", header[0], header[1]))
+	}
 
 	var rules []Rule
 	for {
