@@ -38,18 +38,25 @@ func (k monthKey) String() string {
 	return fmt.Sprintf("%04d-%02d", k.year, k.month)
 }
 
-// ByMonth returns one Month for each calendar month with a transaction outside
-// the "Income" category, oldest first. Transactions in "Income" are ignored.
-// Categories are ordered by descending amount, with ties broken by ascending
-// category name, and Total is the sum of their amounts. It returns an error if
-// any category amount or monthly total does not fit in an int64.
+// ByMonth returns one Month for each calendar month with at least one
+// transaction outside the "Income" category whose Amount is not 0, oldest
+// first. Months whose transactions outside "Income" are all 0 are left out.
+// Transactions in "Income" are ignored. Every category with a transaction in a
+// returned month is listed, including those summing to 0. Categories are
+// ordered by descending amount, with ties broken by ascending category name,
+// and Total is the sum of their amounts. It returns an error if any category
+// amount or monthly total does not fit in an int64.
 func ByMonth(spends []Spend) ([]Month, error) {
 	sums := make(map[monthKey]map[string]*big.Int)
+	active := make(map[monthKey]bool)
 	for _, s := range spends {
 		if s.Category == "Income" {
 			continue
 		}
 		key := monthKey{year: s.Date.Year(), month: s.Date.Month()}
+		if s.Amount != 0 {
+			active[key] = true
+		}
 		if sums[key] == nil {
 			sums[key] = make(map[string]*big.Int)
 		}
@@ -61,6 +68,9 @@ func ByMonth(spends []Spend) ([]Month, error) {
 
 	keys := make([]monthKey, 0, len(sums))
 	for key := range sums {
+		if !active[key] {
+			continue
+		}
 		keys = append(keys, key)
 	}
 	slices.SortFunc(keys, func(a, b monthKey) int {
